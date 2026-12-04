@@ -180,6 +180,74 @@ public sealed class PropertyInspectorControlTests
         });
     }
 
+    [Fact]
+    public void Bind_CheckDataFieldChecks_CanDeleteRow()
+    {
+        RunOnSta(() =>
+        {
+            using var control = new PropertyInspectorControl();
+            var block = new CheckDataBlock
+            {
+                FieldChecks =
+                {
+                    new TestBuilder.Core.Checks.JsonPathCheck { Path = "$.status" },
+                },
+            };
+            control.Bind(block);
+
+            var table = control.Controls.OfType<TableLayoutPanel>().Single();
+            var grid = GetEditor<DataGridView>(table, "Проверки полей");
+
+            ClickDeleteButton(grid);
+
+            block.FieldChecks.Should().BeEmpty();
+        });
+    }
+
+    [Fact]
+    public void Bind_ApiResponseChecks_CanDeleteRow()
+    {
+        RunOnSta(() =>
+        {
+            using var control = new PropertyInspectorControl();
+            var block = new ApiRequestBlock
+            {
+                ResponseChecks =
+                {
+                    new TestBuilder.Core.Checks.JsonPathCheck { Path = "$.id" },
+                },
+            };
+            control.Bind(block);
+
+            var table = control.Controls.OfType<TableLayoutPanel>().Single();
+            var grid = GetEditor<DataGridView>(table, "Проверки ответа");
+
+            ClickDeleteButton(grid);
+
+            block.ResponseChecks.Should().BeEmpty();
+        });
+    }
+
+    private static void ClickDeleteButton(DataGridView grid)
+    {
+        if (grid.BindingContext is null)
+        {
+            grid.BindingContext = new BindingContext();
+        }
+
+        grid.CreateControl();
+        grid.Rows.Count.Should().BeGreaterThan(0);
+
+        var button = grid.Columns.OfType<DataGridViewButtonColumn>().Single();
+        var onClick = typeof(DataGridView).GetMethod(
+            "OnCellContentClick",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+        onClick.Should().NotBeNull();
+        onClick!.Invoke(
+            grid,
+            new object[] { new DataGridViewCellEventArgs(button.Index, 0) });
+    }
+
     private static T GetEditor<T>(TableLayoutPanel table, string labelText)
         where T : Control
     {

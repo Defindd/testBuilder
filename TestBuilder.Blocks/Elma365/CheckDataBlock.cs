@@ -304,6 +304,14 @@ public sealed class CheckDataBlock : ITestBlock, IValidatableBlock
                     : responseBody;
             }
 
+            // Сохраняем объект до проверок: даже если проверки не пройдены,
+            // ответ должен быть доступен в переменных и в окне «Сохраненные переменные».
+            var saveVariable = Resolve(ctx, SaveObjectVariable).Trim();
+            if (saveVariable.Length > 0)
+            {
+                ctx.Variables[saveVariable] = obj;
+            }
+
             if (failures.Count > 0)
             {
                 var message =
@@ -320,12 +328,6 @@ public sealed class CheckDataBlock : ITestBlock, IValidatableBlock
                     Duration = stopwatch.Elapsed,
                     Output = output,
                 };
-            }
-
-            var saveVariable = Resolve(ctx, SaveObjectVariable).Trim();
-            if (saveVariable.Length > 0)
-            {
-                ctx.Variables[saveVariable] = obj;
             }
 
             ctx.Logger.LogInformation(

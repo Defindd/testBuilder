@@ -126,6 +126,7 @@ public sealed class CheckDataBlockTests
             AppNamespace = "orders",
             AppCode = "order",
             ObjectId = "42",
+            SaveObjectVariable = "loadedOrder",
             FieldChecks =
             {
                 new JsonPathCheck
@@ -136,12 +137,15 @@ public sealed class CheckDataBlockTests
                 },
             },
         };
+        var variables = CreateVariables();
 
-        var result = await block.ExecuteAsync(CreateContext(httpClient, CreateVariables()));
+        var result = await block.ExecuteAsync(CreateContext(httpClient, variables));
 
         result.Success.Should().BeFalse();
         result.Message.Should().Contain("не пройдены");
         result.Message.Should().Contain("не пройдена");
+        variables["loadedOrder"].Should().BeOfType<JObject>()
+            .Which.Value<string>("id").Should().Be("42");
     }
 
     [Fact]

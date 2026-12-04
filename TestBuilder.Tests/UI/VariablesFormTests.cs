@@ -37,6 +37,26 @@ public sealed class VariablesFormTests
         });
     }
 
+    [Fact]
+    public void Show_DisplaysFormWithoutLayoutErrors()
+    {
+        RunOnSta(() =>
+        {
+            using var form = new VariablesForm();
+            form.UpdateVariables(new Dictionary<string, object>
+            {
+                ["resp"] = JObject.Parse("""{"id":42}"""),
+            });
+
+            form.Show();
+            Application.DoEvents();
+
+            form.Visible.Should().BeTrue();
+            form.Text.Should().Be("Сохраненные переменные");
+            form.Close();
+        });
+    }
+
     private static IEnumerable<Control> Descendants(Control root)
     {
         foreach (Control child in root.Controls)

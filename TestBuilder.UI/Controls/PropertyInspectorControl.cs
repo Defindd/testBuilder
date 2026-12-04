@@ -754,6 +754,7 @@ public sealed class PropertyInspectorControl : UserControl
         grid.CellValueChanged += (_, _) => Commit();
         grid.CellEndEdit += (_, _) => Commit();
         bindingList.ListChanged += (_, _) => Commit();
+        AddDeleteColumn(grid, bindingList, Commit);
         return grid;
     }
 
@@ -819,7 +820,40 @@ public sealed class PropertyInspectorControl : UserControl
         grid.CellValueChanged += (_, _) => Commit();
         grid.CellEndEdit += (_, _) => Commit();
         bindingList.ListChanged += (_, _) => Commit();
+        AddDeleteColumn(grid, bindingList, Commit);
         return grid;
+    }
+
+    private static void AddDeleteColumn<T>(
+        DataGridView grid,
+        BindingList<T> bindingList,
+        Action commit)
+    {
+        grid.Columns.Add(new DataGridViewButtonColumn
+        {
+            HeaderText = string.Empty,
+            Text = "✕",
+            UseColumnTextForButtonValue = true,
+            FillWeight = 7,
+            MinimumWidth = 32,
+            FlatStyle = FlatStyle.Flat,
+            ToolTipText = "Удалить строку",
+        });
+
+        var columnIndex = grid.Columns.Count - 1;
+        grid.CellContentClick += (_, e) =>
+        {
+            if (e.RowIndex < 0 ||
+                e.ColumnIndex != columnIndex ||
+                e.RowIndex >= bindingList.Count ||
+                grid.Rows[e.RowIndex].IsNewRow)
+            {
+                return;
+            }
+
+            bindingList.RemoveAt(e.RowIndex);
+            commit();
+        };
     }
 
     private static DataGridView CreateGridBase()
