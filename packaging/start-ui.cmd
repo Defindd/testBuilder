@@ -10,7 +10,11 @@ if not exist "%TEMP%" mkdir "%TEMP%"
 if not exist "%DOTNET_BUNDLE_EXTRACT_BASE_DIR%" mkdir "%DOTNET_BUNDLE_EXTRACT_BASE_DIR%"
 
 pushd "%ROOT%"
-start "" "%ROOT%TestBuilder.UI.exe"
+if exist "%ROOT%TestBuilder.exe" (
+  start "" "%ROOT%TestBuilder.exe"
+) else (
+  start "" "%ROOT%app\TestBuilder.UI.exe"
+)
 popd
 
 endlocal

@@ -389,9 +389,26 @@ dotnet publish .\TestBuilder.Runner\TestBuilder.Runner.csproj `
 - если `%TEMP%` ограничен, задайте `DOTNET_BUNDLE_EXTRACT_BASE_DIR` и `TEMP`/`TMP` в локальную папку;
 - готовый портативный комплект для этого проекта: `TestBuilder-standalone-win-x64.zip`.
 
+### Запуск standalone-комплекта
+
+Двойной клик — по **`TestBuilder.exe`**. Это tiny-launcher (.NET Framework 4.8), который
+задаёт локальные `TEMP`/`TMP` и `DOTNET_BUNDLE_EXTRACT_BASE_DIR` в `data\` и запускает
+основное приложение `app\TestBuilder.UI.exe`.
+
+```text
+TestBuilder.exe          ← запускать двойным кликом
+app\TestBuilder.UI.exe   ← payload, обновляется автоматически
+start-ui.cmd             ← альтернативный запуск через launcher
+update.json              ← настройки автообновления
+```
+
+Прямой запуск `app\TestBuilder.UI.exe` без launcher может не сработать в окружениях,
+где `%TEMP%` закрыт для записи. Именно поэтому payload вынесен в `app`, а точка входа —
+`TestBuilder.exe`.
+
 ## Релизы и автообновление
 
-Версия приложения задаётся в `Directory.Build.props` (`1.0.2`) и переопределяется
+Версия приложения задаётся в `Directory.Build.props` (`1.0.3`) и переопределяется
 версией тега при релизе. Схема версий — **SemVer** и теги только вида:
 
 ```text
@@ -411,11 +428,11 @@ Workflow `.github/workflows/release.yml`:
 
 1. проверяет, что тег имеет формат `vX.Y.Z`;
 2. запускает тесты;
-3. собирает self-contained `TestBuilder.UI.exe` и `TestBuilder.Runner.exe`;
+3. собирает self-contained payload `TestBuilder.UI.exe`, launcher `TestBuilder.exe` и `TestBuilder.Runner.exe`;
 4. создаёт `TestBuilder-standalone-win-x64.zip`;
 5. считает SHA256 `TestBuilder.UI.exe.sha256`;
 6. публикует GitHub Release с ассетами:
-   - `TestBuilder.UI.exe`;
+   - `TestBuilder.UI.exe` (payload для автообновления);
    - `TestBuilder.UI.exe.sha256`;
    - `TestBuilder-standalone-win-x64.zip`.
 
@@ -440,7 +457,7 @@ Release**, поэтому не становятся доступными обн�
 - запрашивается `/repos/{owner}/{repo}/releases/latest`;
 - сравнивается `tag_name` с версией приложения;
 - более новый stable release скачивается и проверяется по SHA256;
-- exe заменяется после выхода приложения через bat-установщик и приложение перезапускается;
+- payload `app\TestBuilder.UI.exe` заменяется после выхода приложения через bat-установщик, затем перезапускается launcher `TestBuilder.exe`;
 - при `autoInstall=false` показывается диалог с кнопкой «Обновить»;
 - в development-сборке из `bin` проверка отключена;
 - для приватного репозитория задайте переменную окружения

@@ -68,24 +68,35 @@ jobs:
           -p:DebugType=None -p:DebugSymbols=false
           -o publish/runner
 
+      - name: Build launcher
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./packaging/build-launcher.ps1 -OutputDirectory publish/launcher
+
       - name: Assemble release assets
         shell: pwsh
         run: |
           $release = "publish/release"
+          $standalone = "publish/standalone"
           New-Item -ItemType Directory -Force -Path $release | Out-Null
+          New-Item -ItemType Directory -Force -Path "$standalone/app" | Out-Null
+
           Copy-Item "publish/ui/TestBuilder.UI.exe" "$release/TestBuilder.UI.exe"
-          Copy-Item "publish/runner/TestBuilder.Runner.exe" "$release/TestBuilder.Runner.exe"
-          Copy-Item "packaging/start-ui.cmd" "$release/start-ui.cmd"
-          Copy-Item "packaging/run-runner.cmd" "$release/run-runner.cmd"
-          Copy-Item "README.md" "$release/README.md"
-          Copy-Item "update.json" "$release/update.json"
-          New-Item -ItemType Directory -Force -Path "$release/samples" | Out-Null
-          Copy-Item "samples/*" "$release/samples" -Force
+          Copy-Item "publish/ui/TestBuilder.UI.exe" "$standalone/app/TestBuilder.UI.exe"
+          Copy-Item "publish/launcher/TestBuilder.exe" "$standalone/TestBuilder.exe"
+          Copy-Item "publish/runner/TestBuilder.Runner.exe" "$standalone/TestBuilder.Runner.exe"
+          Copy-Item "packaging/start-ui.cmd" "$standalone/start-ui.cmd"
+          Copy-Item "packaging/run-runner.cmd" "$standalone/run-runner.cmd"
+          Copy-Item "packaging/README-STANDALONE.txt" "$standalone/README-STANDALONE.txt"
+          Copy-Item "README.md" "$standalone/README.md"
+          Copy-Item "update.json" "$standalone/update.json"
+          New-Item -ItemType Directory -Force -Path "$standalone/samples" | Out-Null
+          Copy-Item "samples/*" "$standalone/samples" -Force
 
           $hash = (Get-FileHash "$release/TestBuilder.UI.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  TestBuilder.UI.exe" | Set-Content "$release/TestBuilder.UI.exe.sha256" -Encoding ascii
           $zip = "publish/TestBuilder-standalone-win-x64.zip"
-          Compress-Archive -Path "$release/*" -DestinationPath $zip -Force
+          Compress-Archive -Path "$standalone/*" -DestinationPath $zip -Force
           Move-Item $zip "$release/TestBuilder-standalone-win-x64.zip" -Force
 
       - name: Publish GitHub Release

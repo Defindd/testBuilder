@@ -303,7 +303,11 @@ public sealed class UpdateService
             )
             del "%DIR%{StagingFileName}" >nul 2>&1
             :restart
-            if exist "%DIR%start-ui.cmd" (
+            if exist "%DIR%..\start-ui.cmd" (
+              start "" "%DIR%..\start-ui.cmd"
+            ) else if exist "%DIR%..\TestBuilder.exe" (
+              start "" "%DIR%..\TestBuilder.exe"
+            ) else if exist "%DIR%start-ui.cmd" (
               start "" "%DIR%start-ui.cmd"
             ) else (
               start "" "%DIR%{EscapeBatch(exeName)}"
