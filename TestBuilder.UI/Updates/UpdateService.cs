@@ -14,6 +14,8 @@ namespace TestBuilder.UI.Updates;
 /// </summary>
 public sealed class UpdateService
 {
+    private const string StagingFileName = "TestBuilder.UI.update.exe";
+
     private static readonly Regex HashRegex = new(
         @"\b[0-9a-fA-F]{64}\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -182,14 +184,12 @@ public sealed class UpdateService
         IProgress<int>? progress,
         CancellationToken ct)
     {
-        var directory = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "TestBuilder",
-            "updates",
-            info.Version.ToString());
-        Directory.CreateDirectory(directory);
+        var currentExe = GetCurrentExe();
+        var directory = Path.GetDirectoryName(currentExe)
+                        ?? throw new InvalidOperationException("Не удалось определить каталог приложения.");
+        EnsureWritable(directory);
 
-        var target = Path.Combine(directory, "TestBuilder.UI.exe");
+        var target = Path.Combine(directory, StagingFileName);
         await DownloadFileAsync(
             info.DownloadUrl,
             target,
@@ -208,7 +208,7 @@ public sealed class UpdateService
             _logger.LogWarning("У релиза нет ассета контрольной суммы; проверка SHA256 пропущена.");
         }
 
-        StartInstaller(target, info.Version);
+        StartInstaller(currentExe, target, info.Version);
     }
 
     private async Task DownloadFileAsync(
@@ -273,7 +273,56 @@ public sealed class UpdateService
         }
     }
 
-    private void StartInstaller(string downloadedExe, Version version)
+    private void StartInstaller(string currentExe, string stagingPath, Version version)
+    {
+        var directory = Path.GetDirectoryName(currentExe)
+                        ?? throw new InvalidOperationException("Не удалось определить каталог приложения.");
+        var exeName = Path.GetFileName(currentExe);
+        var batchPath = Path.Combine(directory, $"TestBuilder.update-{version}-{Guid.NewGuid():N}.cmd");
+        var pid = Environment.ProcessId;
+
+        if (!File.Exists(stagingPath))
+        {
+            throw new InvalidOperationException("Скачанный файл обновления не найден.");
+        }
+
+        var script = $"""
+            @echo off
+            setlocal
+            set "DIR=%~dp0"
+            :wait
+            tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
+            if not errorlevel 1 (
+              ping -n 2 127.0.0.1 >nul
+              goto wait
+            )
+            copy /Y "%DIR%{StagingFileName}" "%DIR%{EscapeBatch(exeName)}" >nul
+            if errorlevel 1 (
+              echo Update failed: cannot replace {EscapeBatch(exeName)} > "%DIR%TestBuilder.update.log"
+              goto restart
+            )
+            del "%DIR%{StagingFileName}" >nul 2>&1
+            :restart
+            if exist "%DIR%start-ui.cmd" (
+              start "" "%DIR%start-ui.cmd"
+            ) else (
+              start "" "%DIR%{EscapeBatch(exeName)}"
+            )
+            del "%~f0" >nul 2>&1
+            """;
+        File.WriteAllText(batchPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+        var startInfo = new ProcessStartInfo("cmd.exe", $"/c \"{batchPath}\"")
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            WorkingDirectory = directory,
+        };
+        Process.Start(startInfo);
+    }
+
+    private static string GetCurrentExe()
     {
         var currentExe = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(currentExe) ||
@@ -284,8 +333,11 @@ public sealed class UpdateService
                 "Автообновление доступно только для standalone TestBuilder.UI.exe.");
         }
 
-        var directory = Path.GetDirectoryName(currentExe)
-                        ?? throw new InvalidOperationException("Не удалось определить каталог приложения.");
+        return currentExe;
+    }
+
+    private static void EnsureWritable(string directory)
+    {
         try
         {
             var probe = Path.Combine(directory, $".update-probe-{Guid.NewGuid():N}");
@@ -301,44 +353,6 @@ public sealed class UpdateService
                 "Нет прав на запись в каталог приложения. Запустите обновление вручную из-под администратора или перенесите приложение в пользовательский каталог.",
                 ex);
         }
-
-        var exeName = Path.GetFileName(currentExe);
-        var stagingName = "TestBuilder.UI.update.exe";
-        var stagingPath = Path.Combine(directory, stagingName);
-        var batchPath = Path.Combine(directory, $"TestBuilder.update-{version}-{Guid.NewGuid():N}.cmd");
-        var pid = Environment.ProcessId;
-
-        File.Copy(downloadedExe, stagingPath, overwrite: true);
-        var script = $"""
-            @echo off
-            setlocal
-            set "DIR=%~dp0"
-            :wait
-            tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul
-            if not errorlevel 1 (
-              ping -n 2 127.0.0.1 >nul
-              goto wait
-            )
-            copy /Y "%DIR%{stagingName}" "%DIR%{EscapeBatch(exeName)}" >nul
-            if errorlevel 1 (
-              echo Update failed: cannot replace {EscapeBatch(exeName)} > "%DIR%TestBuilder.update.log"
-              start "" "%DIR%{EscapeBatch(exeName)}"
-              exit /b 1
-            )
-            del "%DIR%{stagingName}" >nul 2>&1
-            start "" "%DIR%{EscapeBatch(exeName)}"
-            del "%~f0" >nul 2>&1
-            """;
-        File.WriteAllText(batchPath, script, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-
-        var startInfo = new ProcessStartInfo("cmd.exe", $"/c \"{batchPath}\"")
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            WindowStyle = ProcessWindowStyle.Hidden,
-            WorkingDirectory = directory,
-        };
-        Process.Start(startInfo);
     }
 
     private static string EscapeBatch(string value)
