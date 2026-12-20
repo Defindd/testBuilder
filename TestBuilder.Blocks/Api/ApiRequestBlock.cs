@@ -136,7 +136,7 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
     /// Поддерживаются генераторы <c>{{random.uuid}}</c>, <c>{{random.number}}</c>
     /// и <c>{{random.number:min:max}}</c>.
     /// </summary>
-    [BlockProperty("Тело", 6, PropertyEditorType.MultilineText)]
+    [BlockProperty("Тело", 6, PropertyEditorType.MultilineText, VisibleWhen = "BodyType != None")]
     public string Body { get; set; } = string.Empty;
 
     /// <summary>
@@ -146,7 +146,8 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
         "Сохранить json запроса",
         7,
         PropertyEditorType.Auto,
-        "Доступно для типа тела JSON. Значение сохраняется до отправки запроса.")]
+        "Доступно для типа тела JSON. Значение сохраняется до отправки запроса.",
+        VisibleWhen = "BodyType == Json")]
     public bool SaveRequestJson { get; set; }
 
     /// <summary>
@@ -156,7 +157,8 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
         "Переменная JSON запроса",
         8,
         PropertyEditorType.Auto,
-        "Только латиница, цифры и подчёркивание; например requestJson.")]
+        "Только латиница, цифры и подчёркивание; например requestJson.",
+        VisibleWhen = "BodyType == Json && SaveRequestJson == true")]
     public string SaveRequestJsonVariable { get; set; } = string.Empty;
 
     /// <summary>
@@ -172,13 +174,13 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
     /// <summary>
     /// Пользователь Basic-авторизации.
     /// </summary>
-    [BlockProperty("Basic: пользователь", 10, PropertyEditorType.Secret)]
+    [BlockProperty("Basic: пользователь", 10, PropertyEditorType.Secret, VisibleWhen = "AuthType == Basic")]
     public string AuthUser { get; set; } = string.Empty;
 
     /// <summary>
     /// Пароль Basic-авторизации.
     /// </summary>
-    [BlockProperty("Basic: пароль", 11, PropertyEditorType.Secret)]
+    [BlockProperty("Basic: пароль", 11, PropertyEditorType.Secret, VisibleWhen = "AuthType == Basic")]
     public string AuthPassword { get; set; } = string.Empty;
 
     /// <summary>
@@ -188,19 +190,20 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
         "Bearer-токен",
         12,
         PropertyEditorType.Secret,
-        "Заголовок Authorization формируется автоматически.")]
+        "Заголовок Authorization формируется автоматически.",
+        VisibleWhen = "AuthType == Bearer")]
     public string AuthToken { get; set; } = string.Empty;
 
     /// <summary>
     /// Имя заголовка для API-ключа.
     /// </summary>
-    [BlockProperty("API-key: заголовок", 13, PropertyEditorType.Secret)]
+    [BlockProperty("API-key: заголовок", 13, PropertyEditorType.Secret, VisibleWhen = "AuthType == ApiKeyHeader")]
     public string AuthApiKeyName { get; set; } = string.Empty;
 
     /// <summary>
     /// Значение API-ключа.
     /// </summary>
-    [BlockProperty("API-key: значение", 14, PropertyEditorType.Secret)]
+    [BlockProperty("API-key: значение", 14, PropertyEditorType.Secret, VisibleWhen = "AuthType == ApiKeyHeader")]
     public string AuthApiKeyValue { get; set; } = string.Empty;
 
     /// <summary>
@@ -235,17 +238,8 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
                 output: new Dictionary<string, object>());
         }
 
-        if (SaveRequestJson)
+        if (SaveRequestJson && BodyType == HttpBodyType.Json)
         {
-            if (BodyType != HttpBodyType.Json)
-            {
-                return CreateResult(
-                    success: false,
-                    message: "Сохранить JSON запроса можно только при типе тела Json.",
-                    elapsed: TimeSpan.Zero,
-                    output: new Dictionary<string, object>());
-            }
-
             if (!VariableNameRegex.IsMatch(SaveRequestJsonVariable?.Trim() ?? string.Empty))
             {
                 return CreateResult(
@@ -274,7 +268,7 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, linkedCts.Token)
                 .ConfigureAwait(false);
 
-            if (SaveRequestJson && requestBody is not null)
+            if (BodyType == HttpBodyType.Json && SaveRequestJson && requestBody is not null)
             {
                 StoreRequestJson(ctx, requestBody);
             }
@@ -349,13 +343,8 @@ public sealed class ApiRequestBlock : ITestBlock, IValidatableBlock
             yield return "Таймаут запроса должен быть больше нуля.";
         }
 
-        if (SaveRequestJson)
+        if (SaveRequestJson && BodyType == HttpBodyType.Json)
         {
-            if (BodyType != HttpBodyType.Json)
-            {
-                yield return "Сохранить JSON запроса можно только при типе тела Json.";
-            }
-
             if (string.IsNullOrWhiteSpace(SaveRequestJsonVariable))
             {
                 yield return "Укажите имя переменной для сохранения JSON запроса.";

@@ -1,0 +1,100 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  release:
+    name: Release Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Validate version tag
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+            throw "Release tag must be vMAJOR.MINOR.PATCH, got '$tag'."
+          }
+          "VERSION=$($tag.Substring(1))" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Restore
+        run: dotnet restore TestBuilder.sln
+
+      - name: Test
+        run: >-
+          dotnet test TestBuilder.Tests/TestBuilder.Tests.csproj
+          -c Release -f net8.0-windows --logger "console;verbosity=minimal"
+
+      - name: Publish UI
+        shell: pwsh
+        run: >-
+          dotnet publish TestBuilder.UI/TestBuilder.UI.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Version=${{ env.VERSION }}
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish/ui
+
+      - name: Publish Runner
+        shell: pwsh
+        run: >-
+          dotnet publish TestBuilder.Runner/TestBuilder.Runner.csproj
+          -c Release -r win-x64 --self-contained true
+          -p:Version=${{ env.VERSION }}
+          -p:PublishSingleFile=true
+          -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true
+          -p:DebugType=None -p:DebugSymbols=false
+          -o publish/runner
+
+      - name: Assemble release assets
+        shell: pwsh
+        run: |
+          $release = "publish/release"
+          New-Item -ItemType Directory -Force -Path $release | Out-Null
+          Copy-Item "publish/ui/TestBuilder.UI.exe" "$release/TestBuilder.UI.exe"
+          Copy-Item "publish/runner/TestBuilder.Runner.exe" "$release/TestBuilder.Runner.exe"
+          Copy-Item "packaging/start-ui.cmd" "$release/start-ui.cmd"
+          Copy-Item "packaging/run-runner.cmd" "$release/run-runner.cmd"
+          Copy-Item "README.md" "$release/README.md"
+          Copy-Item "update.json" "$release/update.json"
+          New-Item -ItemType Directory -Force -Path "$release/samples" | Out-Null
+          Copy-Item "samples/*" "$release/samples" -Force
+
+          $hash = (Get-FileHash "$release/TestBuilder.UI.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  TestBuilder.UI.exe" | Set-Content "$release/TestBuilder.UI.exe.sha256" -Encoding ascii
+          $zip = "publish/TestBuilder-standalone-win-x64.zip"
+          Compress-Archive -Path "$release/*" -DestinationPath $zip -Force
+          Move-Item $zip "$release/TestBuilder-standalone-win-x64.zip" -Force
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Test Builder ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            publish/release/TestBuilder.UI.exe
+            publish/release/TestBuilder.UI.exe.sha256
+            publish/release/TestBuilder-standalone-win-x64.zip

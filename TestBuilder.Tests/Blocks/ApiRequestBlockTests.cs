@@ -193,12 +193,15 @@ public sealed class ApiRequestBlockTests
         };
 
         var runner = new TestRunner(NullLogger<TestRunner>.Instance);
+        var context = CreateContext(httpClient);
 
-        var report = await runner.RunAsync(scenario, CreateContext(httpClient));
+        var report = await runner.RunAsync(scenario, context);
 
         report.AllPassed.Should().BeTrue();
         report.Steps.Should().HaveCount(2);
         report.Steps[1].Status.Should().Be(StepStatus.Success);
+        report.Variables.Should().ContainKey("lastResponse");
+        report.Variables["lastResponse"].GetProperty("id").GetInt32().Should().Be(42);
     }
 
     [Fact]

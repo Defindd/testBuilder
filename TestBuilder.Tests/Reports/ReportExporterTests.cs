@@ -27,6 +27,9 @@ public sealed class ReportExporterTests
         root.GetProperty("scenarioName").GetString().Should().Be("Smoke <test>");
         root.GetProperty("allPassed").GetBoolean().Should().BeFalse();
         root.GetProperty("steps").GetArrayLength().Should().Be(2);
+        root.GetProperty("variables").GetProperty("resp").GetProperty("id").GetInt32().Should().Be(42);
+        root.GetProperty("steps")[0].GetProperty("details")
+            .GetProperty("requestBody").GetString().Should().Be("""{"id":42}""");
     }
 
     [Fact]
@@ -83,6 +86,10 @@ public sealed class ReportExporterTests
                     Status = StepStatus.Success,
                     Duration = TimeSpan.FromMilliseconds(100),
                     Message = "OK",
+                    Details = new Dictionary<string, JsonElement>
+                    {
+                        ["requestBody"] = JsonSerializer.SerializeToElement("""{"id":42}"""),
+                    },
                 },
                 new StepResult
                 {
@@ -93,6 +100,10 @@ public sealed class ReportExporterTests
                     Duration = TimeSpan.FromMilliseconds(200),
                     Message = "Ожидалось 1, получено 2",
                 },
+            },
+            Variables = new Dictionary<string, JsonElement>
+            {
+                ["resp"] = JsonSerializer.SerializeToElement(new { id = 42 }),
             },
         };
     }

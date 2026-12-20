@@ -12,6 +12,7 @@ using TestBuilder.UI.Blocks;
 using TestBuilder.UI.Commands;
 using TestBuilder.UI.Controls;
 using TestBuilder.UI.Json;
+using TestBuilder.UI.Updates;
 using Environment = System.Environment;
 
 namespace TestBuilder.UI;
@@ -41,16 +42,14 @@ public sealed class MainForm : Form
     private readonly ToolStripButton _redoButton;
 
     private readonly SplitContainer _outerSplit;
-    private readonly SplitContainer _topSplit;
-    private readonly SplitContainer _centerSplit;
-    private readonly ListBox _paletteList;
-    private readonly Button _addBlockButton;
-    private readonly ListView _scenarioList;
+    private readonly ScenarioStepListControl _scenarioSteps;
     private readonly Button _moveUpButton;
     private readonly Button _moveDownButton;
     private readonly Button _deleteButton;
     private readonly Button _duplicateButton;
     private readonly PropertyInspectorControl _inspector;
+    private readonly GroupBox _inspectorGroup;
+    private readonly GroupBox _logGroup;
     private readonly DataGridView _logGrid;
 
     private TestScenario _scenario = new() { Name = "Новый сценарий" };
@@ -131,66 +130,14 @@ public sealed class MainForm : Form
         _outerSplit = new SplitContainer
         {
             Dock = DockStyle.Fill,
-            Orientation = Orientation.Horizontal,
-            SplitterWidth = 6,
-        };
-
-        _topSplit = new SplitContainer
-        {
-            Dock = DockStyle.Fill,
             Orientation = Orientation.Vertical,
             SplitterWidth = 6,
         };
 
-        _centerSplit = new SplitContainer
+        _scenarioSteps = new ScenarioStepListControl(GetBlockTypeDisplay)
         {
             Dock = DockStyle.Fill,
-            Orientation = Orientation.Horizontal,
-            SplitterWidth = 6,
         };
-
-        _paletteList = new ListBox
-        {
-            Dock = DockStyle.Fill,
-            DisplayMember = nameof(BlockFactoryItem.DisplayName),
-            IntegralHeight = false,
-            SelectionMode = SelectionMode.One,
-        };
-
-        _addBlockButton = new Button
-        {
-            Text = "Добавить →",
-            Dock = DockStyle.Bottom,
-            Height = 32,
-            UseVisualStyleBackColor = true,
-        };
-
-        var paletteGroup = new GroupBox
-        {
-            Text = "Доступные блоки",
-            Dock = DockStyle.Fill,
-            Padding = new Padding(8),
-        };
-        var paletteButtonPanel = new Panel { Dock = DockStyle.Bottom, Height = 38 };
-        paletteButtonPanel.Controls.Add(_addBlockButton);
-        paletteGroup.Controls.Add(_paletteList);
-        paletteGroup.Controls.Add(paletteButtonPanel);
-        _topSplit.Panel1.Controls.Add(paletteGroup);
-
-        _scenarioList = new ListView
-        {
-            Dock = DockStyle.Fill,
-            View = View.Details,
-            FullRowSelect = true,
-            HideSelection = false,
-            MultiSelect = false,
-            GridLines = false,
-            BorderStyle = BorderStyle.FixedSingle,
-        };
-        _scenarioList.Columns.Add("#", 42);
-        _scenarioList.Columns.Add("Название", 320);
-        _scenarioList.Columns.Add("Тип", 190);
-        _scenarioList.Columns.Add("Статус", 120);
 
         _moveUpButton = CreateScenarioButton("▲", "Переместить вверх");
         _moveDownButton = CreateScenarioButton("▼", "Переместить вниз");
@@ -217,22 +164,18 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Padding = new Padding(8),
         };
-        scenarioGroup.Controls.Add(_scenarioList);
+        scenarioGroup.Controls.Add(_scenarioSteps);
         scenarioGroup.Controls.Add(scenarioButtons);
+        _outerSplit.Panel1.Controls.Add(scenarioGroup);
 
         _inspector = new PropertyInspectorControl { Dock = DockStyle.Fill };
-        var inspectorGroup = new GroupBox
+        _inspectorGroup = new GroupBox
         {
-            Text = "Настройки шага",
+            Text = "Настройка шага",
             Dock = DockStyle.Fill,
             Padding = new Padding(8),
         };
-        inspectorGroup.Controls.Add(_inspector);
-
-        _centerSplit.Panel1.Controls.Add(scenarioGroup);
-        _centerSplit.Panel2.Controls.Add(inspectorGroup);
-        _topSplit.Panel2.Controls.Add(_centerSplit);
-        _outerSplit.Panel1.Controls.Add(_topSplit);
+        _inspectorGroup.Controls.Add(_inspector);
 
         _logGrid = new DataGridView
         {
@@ -265,22 +208,26 @@ public sealed class MainForm : Form
         });
         _logGrid.CellContentClick += OnLogCellContentClick;
 
-        var logGroup = new GroupBox
+        _logGroup = new GroupBox
         {
-            Text = "Лог выполнения",
+            Text = "Ход выполнения",
             Dock = DockStyle.Fill,
             Padding = new Padding(8),
+            Visible = false,
         };
-        logGroup.Controls.Add(_logGrid);
-        _outerSplit.Panel2.Controls.Add(logGroup);
+        _logGroup.Controls.Add(_logGrid);
+
+        var mainPanel = new Panel { Dock = DockStyle.Fill };
+        mainPanel.Controls.Add(_inspectorGroup);
+        mainPanel.Controls.Add(_logGroup);
+        _outerSplit.Panel2.Controls.Add(mainPanel);
 
         Controls.Add(_outerSplit);
         Controls.Add(_toolStrip);
         _toolStrip.BringToFront();
 
-        _paletteList.DoubleClick += (_, _) => AddSelectedBlock();
-        _addBlockButton.Click += (_, _) => AddSelectedBlock();
-        _scenarioList.SelectedIndexChanged += OnScenarioSelectionChanged;
+        _scenarioSteps.SelectionChanged += OnScenarioSelectionChanged;
+        _scenarioSteps.AddRequested += OnAddRequested;
         _inspector.ValueChanged += OnInspectorValueChanged;
         _moveUpButton.Click += (_, _) => MoveSelectedBlock(-1);
         _moveDownButton.Click += (_, _) => MoveSelectedBlock(1);
@@ -292,10 +239,47 @@ public sealed class MainForm : Form
 
         _logger.LogInformation("Главное окно Test Builder инициализировано.");
 
-        LoadPalette();
         RefreshBlockList();
         UpdateTitle();
         UpdateCommandStates();
+    }
+
+    /// <inheritdoc />
+    protected override async void OnShown(EventArgs e)
+    {
+        base.OnShown(e);
+        await CheckForUpdatesAsync();
+    }
+
+    private async Task CheckForUpdatesAsync()
+    {
+        try
+        {
+            if (UpdateService.IsDevelopmentBuild())
+            {
+                return;
+            }
+
+            var options = UpdateOptions.Load();
+            if (!options.CheckOnStartup || !options.IsConfigured)
+            {
+                return;
+            }
+
+            var service = new UpdateService(logger: _logger);
+            var update = await service.CheckForUpdatesAsync(options, CancellationToken.None);
+            if (update is null)
+            {
+                return;
+            }
+
+            using var dialog = new UpdateDialog(update, service, options, _logger);
+            dialog.ShowDialog(this);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Не удалось проверить обновления Test Builder.");
+        }
     }
 
     /// <inheritdoc />
@@ -304,42 +288,48 @@ public sealed class MainForm : Form
         base.OnLoad(e);
 
         _outerSplit.Panel1MinSize = 260;
-        _outerSplit.Panel2MinSize = 140;
-        _topSplit.Panel1MinSize = 200;
-        _topSplit.Panel2MinSize = 500;
-        _centerSplit.Panel1MinSize = 150;
-        _centerSplit.Panel2MinSize = 180;
+        _outerSplit.Panel2MinSize = 500;
 
-        _outerSplit.SplitterDistance = Math.Max(
+        _outerSplit.SplitterDistance = Math.Clamp(
+            320,
             _outerSplit.Panel1MinSize,
-            (int)(_outerSplit.Height * 0.62));
-        _topSplit.SplitterDistance = Math.Max(
-            _topSplit.Panel1MinSize,
-            (int)(_topSplit.Width * 0.22));
-        _centerSplit.SplitterDistance = Math.Max(
-            _centerSplit.Panel1MinSize,
-            (int)(_centerSplit.Height * 0.58));
+            Math.Max(_outerSplit.Panel1MinSize, _outerSplit.Width - _outerSplit.Panel2MinSize));
     }
 
-    private void LoadPalette()
+    private void OnAddRequested(int insertIndex)
     {
-        _paletteList.Items.Clear();
+        if (_isRunning)
+        {
+            return;
+        }
+
+        var menu = new ContextMenuStrip();
         foreach (var factory in _registry.All())
         {
-            _paletteList.Items.Add(new BlockFactoryItem(factory));
+            var item = new ToolStripMenuItem(factory.DisplayName)
+            {
+                Tag = factory,
+            };
+            item.Click += (_, _) =>
+            {
+                if (item.Tag is IBlockFactory selectedFactory)
+                {
+                    AddBlockFromFactory(selectedFactory, insertIndex);
+                }
+            };
+            menu.Items.Add(item);
         }
 
-        if (_paletteList.Items.Count > 0)
+        if (menu.Items.Count > 0)
         {
-            _paletteList.SelectedIndex = 0;
+            menu.Closed += (_, _) => menu.Dispose();
+            menu.Show(Cursor.Position);
         }
-
-        UpdateCommandStates();
     }
 
-    private void AddSelectedBlock()
+    private void AddBlockFromFactory(IBlockFactory factory, int insertIndex)
     {
-        if (_isRunning || _paletteList.SelectedItem is not BlockFactoryItem item)
+        if (_isRunning)
         {
             return;
         }
@@ -347,21 +337,20 @@ public sealed class MainForm : Form
         ITestBlock block;
         try
         {
-            block = item.Factory.Create();
+            block = factory.Create();
         }
         catch (Exception ex)
         {
-            ShowError($"Не удалось создать блок «{item.DisplayName}»: {ex.Message}");
+            ShowError($"Не удалось создать блок «{factory.DisplayName}»: {ex.Message}");
             return;
         }
 
         if (string.IsNullOrWhiteSpace(block.Title))
         {
-            block.Title = item.DisplayName;
+            block.Title = factory.DisplayName;
         }
 
-        var selectedIndex = GetSelectedIndex();
-        var insertIndex = selectedIndex >= 0 ? selectedIndex + 1 : _scenario.Blocks.Count;
+        insertIndex = Math.Clamp(insertIndex, 0, _scenario.Blocks.Count);
         _pendingSelection = block.Id;
 
         _undoStack.Push(new AddBlockCommand(_scenario, block, insertIndex));
@@ -473,50 +462,34 @@ public sealed class MainForm : Form
         var selectedId = _pendingSelection ?? SelectedBlock?.Id;
         _pendingSelection = null;
 
+        if (selectedId is null && _scenario.Blocks.Count > 0)
+        {
+            selectedId = _scenario.Blocks[0].Id;
+        }
+
         _isRefreshingList = true;
-        _scenarioList.BeginUpdate();
         try
         {
-            _scenarioList.Items.Clear();
-            for (var index = 0; index < _scenario.Blocks.Count; index++)
-            {
-                var block = _scenario.Blocks[index];
-                var listItem = new ListViewItem((index + 1).ToString(CultureInfo.InvariantCulture))
-                {
-                    Tag = block,
-                };
-                listItem.SubItems.Add(block.Title);
-                listItem.SubItems.Add(GetBlockTypeDisplay(block.BlockType));
-                listItem.SubItems.Add("Ожидает");
-                _scenarioList.Items.Add(listItem);
-            }
+            _scenarioSteps.SetBlocks(_scenario.Blocks, selectedId);
         }
         finally
         {
-            _scenarioList.EndUpdate();
             _isRefreshingList = false;
         }
 
-        ListViewItem? target = null;
         if (selectedId is not null)
         {
-            target = FindItem(selectedId.Value);
-        }
-
-        if (target is null && _scenarioList.Items.Count > 0)
-        {
-            target = _scenarioList.Items[0];
-        }
-
-        if (target is not null)
-        {
-            target.Selected = true;
-            target.Focused = true;
-            target.EnsureVisible();
+            var selected = _scenario.Blocks.FirstOrDefault(block => block.Id == selectedId.Value);
+            _inspector.Bind(selected, selected is null ? null : BuildJsonVariables());
         }
         else
         {
             _inspector.Bind(null);
+        }
+
+        if (!_isRunning)
+        {
+            ShowInspector();
         }
 
         UpdateCommandStates();
@@ -530,7 +503,26 @@ public sealed class MainForm : Form
         }
 
         _inspector.Bind(SelectedBlock, BuildJsonVariables());
+        if (!_isRunning)
+        {
+            ShowInspector();
+        }
+
         UpdateCommandStates();
+    }
+
+    private void ShowInspector()
+    {
+        _logGroup.Visible = false;
+        _inspectorGroup.Visible = true;
+        _inspectorGroup.BringToFront();
+    }
+
+    private void ShowRunLog()
+    {
+        _inspectorGroup.Visible = false;
+        _logGroup.Visible = true;
+        _logGroup.BringToFront();
     }
 
     private IReadOnlyList<JsonVariableInfo> BuildJsonVariables()
@@ -550,12 +542,7 @@ public sealed class MainForm : Form
 
         if (SelectedBlock is { } block)
         {
-            var item = FindItem(block.Id);
-            if (item is not null)
-            {
-                item.SubItems[1].Text = block.Title;
-                item.SubItems[2].Text = GetBlockTypeDisplay(block.BlockType);
-            }
+            _scenarioSteps.RefreshBlock(block);
         }
 
         MarkDirty();
@@ -797,10 +784,14 @@ public sealed class MainForm : Form
 
         using var dialog = new SaveFileDialog
         {
-            Title = "Экспорт отчёта",
-            Filter = "JUnit XML (*.xml)|*.xml|JSON (*.json)|*.json|HTML (*.html)|*.html",
+            Title = "Экспорт отчёта JSON",
+            Filter = "JSON (*.json)|*.json",
             FilterIndex = 1,
+            DefaultExt = "json",
             AddExtension = true,
+            FileName = string.IsNullOrWhiteSpace(_scenario.Name)
+                ? "report.json"
+                : _scenario.Name + "-report.json",
         };
 
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -808,13 +799,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        var format = dialog.FilterIndex switch
-        {
-            2 => "json",
-            3 => "html",
-            _ => "junit",
-        };
-
+        const string format = "json";
         var exporter = _exporters.FirstOrDefault(item =>
             string.Equals(item.Format, format, StringComparison.OrdinalIgnoreCase));
 
@@ -848,12 +833,10 @@ public sealed class MainForm : Form
             return;
         }
 
-        var item = FindItem(progress.BlockId);
-        if (item is not null)
-        {
-            item.SubItems[3].Text = GetStatusText(progress.Status);
-            item.BackColor = GetStatusColor(progress.Status);
-        }
+        _scenarioSteps.SetStatus(
+            progress.BlockId,
+            GetStatusText(progress.Status),
+            GetStatusColor(progress.Status));
 
         var duration = progress.Result is null
             ? string.Empty
@@ -914,12 +897,16 @@ public sealed class MainForm : Form
         var method = GetOutputText(output, "requestMethod");
         var url = GetOutputText(output, "requestUrl");
         var requestBody = GetOutputText(output, "requestBody");
+        var requestHeaders = GetOutputText(output, "requestHeaders");
+        var requestQuery = GetOutputText(output, "requestQuery");
         var responseBody = GetOutputText(output, "responseBody");
         var statusCode = GetOutputText(output, "statusCode");
 
         if (method.Length == 0 &&
             url.Length == 0 &&
             requestBody.Length == 0 &&
+            requestHeaders.Length == 0 &&
+            requestQuery.Length == 0 &&
             responseBody.Length == 0)
         {
             return null;
@@ -930,6 +917,18 @@ public sealed class MainForm : Form
         {
             builder.AppendLine("Запрос:");
             builder.AppendLine($"{method} {url}".Trim());
+        }
+
+        if (requestHeaders.Length > 0)
+        {
+            builder.AppendLine("Заголовки запроса:");
+            builder.AppendLine(requestHeaders);
+        }
+
+        if (requestQuery.Length > 0)
+        {
+            builder.AppendLine("Query-параметры:");
+            builder.AppendLine(requestQuery);
         }
 
         if (requestBody.Length > 0)
@@ -992,10 +991,14 @@ public sealed class MainForm : Form
         _newButton.Enabled = !running;
         _openButton.Enabled = !running;
         _saveButton.Enabled = !running;
-        _paletteList.Enabled = !running;
-        _scenarioList.Enabled = !running;
+        _scenarioSteps.SetRunning(running);
         _inspector.Enabled = !running;
-        _addBlockButton.Enabled = !running;
+
+        if (running)
+        {
+            ShowRunLog();
+        }
+
         UpdateCommandStates();
     }
 
@@ -1011,7 +1014,6 @@ public sealed class MainForm : Form
         _moveDownButton.Enabled = !_isRunning && hasSelection && index >= 0 && index < _scenario.Blocks.Count - 1;
         _deleteButton.Enabled = !_isRunning && hasSelection;
         _duplicateButton.Enabled = !_isRunning && hasSelection;
-        _addBlockButton.Enabled = !_isRunning && _paletteList.SelectedItem is BlockFactoryItem;
     }
 
     private void MarkDirty()
@@ -1109,31 +1111,14 @@ public sealed class MainForm : Form
     }
 
     private ITestBlock? SelectedBlock =>
-        _scenarioList.SelectedItems.Count > 0
-            ? _scenarioList.SelectedItems[0].Tag as ITestBlock
+        _scenarioSteps.SelectedId is Guid selectedId
+            ? _scenario.Blocks.FirstOrDefault(block => block.Id == selectedId)
             : null;
 
     private int GetSelectedIndex()
     {
-        if (_scenarioList.SelectedItems.Count == 0)
-        {
-            return -1;
-        }
-
-        return _scenario.Blocks.IndexOf((ITestBlock)_scenarioList.SelectedItems[0].Tag!);
-    }
-
-    private ListViewItem? FindItem(Guid blockId)
-    {
-        foreach (ListViewItem item in _scenarioList.Items)
-        {
-            if (item.Tag is ITestBlock block && block.Id == blockId)
-            {
-                return item;
-            }
-        }
-
-        return null;
+        var selected = SelectedBlock;
+        return selected is null ? -1 : _scenario.Blocks.IndexOf(selected);
     }
 
     private string GetBlockTypeDisplay(string blockType)

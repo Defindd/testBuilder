@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace TestBuilder.Core.Execution;
 
 /// <summary>
@@ -24,6 +26,11 @@ public sealed class RunReport
     /// Результаты выполненных шагов в порядке выполнения.
     /// </summary>
     public List<StepResult> Steps { get; init; } = new();
+
+    /// <summary>
+    /// Снимок переменных контекста после выполнения сценария.
+    /// </summary>
+    public Dictionary<string, JsonElement> Variables { get; init; } = new();
 
     /// <summary>
     /// Признак успешного запуска: все выполненные шаги завершились успешно.

@@ -1,0 +1,73 @@
+name: build
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  build-test-linux:
+    name: Linux — Core/Blocks/Elma365/Runner/Tests (net8.0)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: >-
+          dotnet restore TestBuilder.Tests/TestBuilder.Tests.csproj
+          -p:TargetFrameworks=net8.0
+
+      - name: Build
+        run: >-
+          dotnet build TestBuilder.Tests/TestBuilder.Tests.csproj
+          -c Release -f net8.0 --no-restore
+
+      - name: Test
+        run: >-
+          dotnet test TestBuilder.Tests/TestBuilder.Tests.csproj
+          -c Release -f net8.0 --no-build --no-restore
+          --logger "console;verbosity=normal"
+
+  build-test-windows:
+    name: Windows — UI + Tests (net8.0-windows)
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore TestBuilder.sln
+
+      - name: Build
+        run: dotnet build TestBuilder.sln -c Release --no-restore
+
+      - name: Test
+        run: >-
+          dotnet test TestBuilder.Tests/TestBuilder.Tests.csproj
+          -c Release -f net8.0-windows --no-build --no-restore
+          --logger "console;verbosity=normal"

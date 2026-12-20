@@ -13,13 +13,18 @@ namespace TestBuilder.Core.Templating;
 /// <summary>
 /// Подставляет значения переменных в шаблоны вида <c>{{variable}}</c> и <c>{{variable.path.to.field}}</c>.
 /// Поддерживает встроенные генераторы <c>{{random.uuid}}</c>,
-/// <c>{{random.number}}</c> и <c>{{random.number:min:max}}</c>.
+/// <c>{{random.number}}</c>, <c>{{random.number:min:max}}</c>,
+/// <c>{{random.string}}</c> и <c>{{random.string:N}}</c>.
 /// </summary>
 public sealed class TemplateEngine
 {
     private const int MaxDeepDepth = 16;
     private const long DefaultRandomNumberMin = 1;
     private const long DefaultRandomNumberMax = 1_000_000;
+    private const int DefaultRandomStringLength = 16;
+    private const int MaxRandomStringLength = 256;
+    private const string RandomStringAlphabet =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
     private static readonly Regex PlaceholderRegex = new(
         @"\{\{\s*([\w\.\-:]+)\s*\}\}",
@@ -181,6 +186,36 @@ public sealed class TemplateEngine
             return true;
         }
 
+        if (string.Equals(expression, "random.string", StringComparison.OrdinalIgnoreCase))
+        {
+            value = GenerateRandomString(DefaultRandomStringLength);
+            return true;
+        }
+
+        const string StringPrefix = "random.string:";
+        if (expression.StartsWith(StringPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            var lengthText = expression[StringPrefix.Length..].Trim();
+            if (int.TryParse(
+                    lengthText,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out var length) &&
+                length > 0 &&
+                length <= MaxRandomStringLength)
+            {
+                value = GenerateRandomString(length);
+                return true;
+            }
+
+            _logger.LogWarning(
+                "Некорректная длина генератора '{Expression}'. Ожидается random.string:N, N от 1 до {Max}.",
+                expression,
+                MaxRandomStringLength);
+            value = string.Empty;
+            return true;
+        }
+
         if (string.Equals(expression, "random.number", StringComparison.OrdinalIgnoreCase))
         {
             value = GenerateRandomNumber(DefaultRandomNumberMin, DefaultRandomNumberMax);
@@ -210,6 +245,17 @@ public sealed class TemplateEngine
             expression);
         value = string.Empty;
         return true;
+    }
+
+    private static string GenerateRandomString(int length)
+    {
+        var buffer = new char[length];
+        for (var index = 0; index < length; index++)
+        {
+            buffer[index] = RandomStringAlphabet[Random.Shared.Next(RandomStringAlphabet.Length)];
+        }
+
+        return new string(buffer);
     }
 
     private static string GenerateRandomNumber(long minimum, long maximum)

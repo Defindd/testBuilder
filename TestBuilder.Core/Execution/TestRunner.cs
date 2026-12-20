@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using TestBuilder.Core.Blocks;
 using TestBuilder.Core.Scenarios;
 
@@ -131,6 +132,7 @@ public sealed class TestRunner
             StartedAt = startedAt,
             TotalDuration = totalStopwatch.Elapsed,
             Steps = steps,
+            Variables = SnapshotVariables(ctx.Variables),
         };
 
         _logger.LogInformation(
@@ -158,7 +160,53 @@ public sealed class TestRunner
             Duration = duration,
             Message = message,
             OutputJson = SerializeOutput(output),
+            Details = output is null ? null : SnapshotOutput(output),
         };
+    }
+
+    private static Dictionary<string, System.Text.Json.JsonElement> SnapshotOutput(
+        IReadOnlyDictionary<string, object> output)
+    {
+        var result = new Dictionary<string, System.Text.Json.JsonElement>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in output)
+        {
+            result[pair.Key] = ToJsonElement(pair.Value);
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, System.Text.Json.JsonElement> SnapshotVariables(
+        IReadOnlyDictionary<string, object> variables)
+    {
+        return SnapshotOutput(variables);
+    }
+
+    private static System.Text.Json.JsonElement ToJsonElement(object? value)
+    {
+        if (value is null)
+        {
+            return System.Text.Json.JsonSerializer.SerializeToElement<object?>(null);
+        }
+
+        try
+        {
+            if (value is JToken token)
+            {
+                var json = token.Type == JTokenType.String
+                    ? JsonConvert.SerializeObject(token.Value<string>())
+                    : token.ToString(Newtonsoft.Json.Formatting.None);
+                using var document = System.Text.Json.JsonDocument.Parse(json);
+                return document.RootElement.Clone();
+            }
+
+            return System.Text.Json.JsonSerializer.SerializeToElement(value);
+        }
+        catch (Exception)
+        {
+            return System.Text.Json.JsonSerializer.SerializeToElement(value.ToString());
+        }
     }
 
     private static string? SerializeOutput(Dictionary<string, object>? output)

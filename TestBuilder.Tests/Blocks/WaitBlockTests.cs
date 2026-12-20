@@ -1,10 +1,15 @@
 using System.Diagnostics;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
+using TestBuilder.Blocks.Api;
 using TestBuilder.Blocks.Wait;
+using TestBuilder.Core.Checks;
 using TestBuilder.Core.Execution;
 using TestBuilder.Core.Templating;
 using ExecutionContext = TestBuilder.Core.Execution.ExecutionContext;
+using WireMock.RequestBuilders;
+using WireMock.ResponseBuilders;
+using WireMock.Server;
 using Xunit;
 
 namespace TestBuilder.Tests.Blocks;
@@ -90,6 +95,43 @@ public sealed class WaitBlockTests
         result.Duration.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(200));
         stopwatch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(200));
         result.Message.Should().Contain("не стало истинным");
+    }
+
+    [Fact]
+    public async Task UntilCondition_WithHttpRequest_ReturnsSuccessWhenRequestMatches()
+    {
+        using var server = WireMockServer.Start();
+        server.Given(Request.Create().WithPath("/status").UsingGet())
+            .RespondWith(Response.Create().WithStatusCode(200).WithBody("""{"ready":true}"""));
+
+        using var httpClient = new HttpClient();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var block = new WaitBlock
+        {
+            Mode = WaitMode.UntilCondition,
+            ConditionSource = WaitConditionSource.HttpRequest,
+            ConditionRequest = new ApiRequestBlock
+            {
+                Url = (server.Url ?? throw new InvalidOperationException()).TrimEnd('/') + "/status",
+                ResponseChecks =
+                {
+                    new JsonPathCheck
+                    {
+                        Path = "$status",
+                        Operator = CheckOperator.Equals,
+                        ExpectedValue = "200",
+                    },
+                },
+                TimeoutSeconds = 30,
+            },
+            MaxWait = TimeSpan.FromSeconds(5),
+            PollInterval = TimeSpan.FromMilliseconds(50),
+        };
+
+        var result = await block.ExecuteAsync(CreateContext(httpClient, cts.Token));
+
+        result.Success.Should().BeTrue(result.Message);
+        result.Output["conditionSource"].Should().Be("HttpRequest");
     }
 
     private static ExecutionContext CreateContext(

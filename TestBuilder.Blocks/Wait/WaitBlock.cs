@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
+using TestBuilder.Blocks.Api;
 using TestBuilder.Core.Blocks;
 using TestBuilder.Core.Execution;
 using ExecutionContext = TestBuilder.Core.Execution.ExecutionContext;
@@ -18,6 +20,20 @@ public enum WaitMode
 
     /// <summary>Ожидание до выполнения условия.</summary>
     UntilCondition,
+}
+
+/// <summary>
+/// Источник условия ожидания.
+/// </summary>
+public enum WaitConditionSource
+{
+    /// <summary>Простое выражение.</summary>
+    [Description("Выражение")]
+    Expression,
+
+    /// <summary>HTTP-запрос с проверками ответа.</summary>
+    [Description("HTTP-запрос")]
+    HttpRequest,
 }
 
 /// <summary>
@@ -56,8 +72,20 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
     /// <summary>
     /// Фиксированная длительность ожидания.
     /// </summary>
-    [BlockProperty("Длительность", 2)]
+    [BlockProperty("Длительность", 2, VisibleWhen = "Mode == Fixed")]
     public TimeSpan Duration { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// Случайный разброс фиксированной паузы в миллисекундах.
+    /// </summary>
+    [BlockProperty("Джиттер, мс", 3, VisibleWhen = "Mode == Fixed")]
+    public int JitterMs { get; set; }
+
+    /// <summary>
+    /// Источник условия: выражение или HTTP-запрос.
+    /// </summary>
+    [BlockProperty("Источник условия", 4, VisibleWhen = "Mode == UntilCondition")]
+    public WaitConditionSource ConditionSource { get; set; } = WaitConditionSource.Expression;
 
     /// <summary>
     /// Условие ожидания. Поддерживаются операторы <c>==</c>, <c>!=</c>, <c>&gt;</c>,
@@ -65,28 +93,34 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
     /// </summary>
     [BlockProperty(
         "Условие",
-        3,
+        5,
         PropertyEditorType.MultilineText,
-        "Например: {{lastResponse.status}} == 200")]
+        "Например: {{lastResponse.status}} == 200",
+        VisibleWhen = "Mode == UntilCondition && ConditionSource == Expression")]
     public string ConditionExpression { get; set; } = string.Empty;
+
+    /// <summary>
+    /// HTTP-запрос, успешное выполнение которого считается истинным условием.
+    /// </summary>
+    [BlockProperty(
+        "Запрос условия",
+        6,
+        PropertyEditorType.NestedBlock,
+        "Запрос выполняется на каждом шаге опроса; успешный ответ и проверки означают истинное условие.",
+        VisibleWhen = "Mode == UntilCondition && ConditionSource == HttpRequest")]
+    public ApiRequestBlock? ConditionRequest { get; set; }
 
     /// <summary>
     /// Максимальное время ожидания условия.
     /// </summary>
-    [BlockProperty("Макс. ожидание", 4)]
+    [BlockProperty("Макс. ожидание", 7, VisibleWhen = "Mode == UntilCondition")]
     public TimeSpan MaxWait { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
     /// Интервал между проверками условия.
     /// </summary>
-    [BlockProperty("Интервал опроса", 5)]
+    [BlockProperty("Интервал опроса", 8, VisibleWhen = "Mode == UntilCondition")]
     public TimeSpan PollInterval { get; set; } = TimeSpan.FromMilliseconds(500);
-
-    /// <summary>
-    /// Случайный разброс фиксированной паузы в миллисекундах.
-    /// </summary>
-    [BlockProperty("Джиттер, мс", 6)]
-    public int JitterMs { get; set; }
 
     /// <inheritdoc />
     public async Task<BlockResult> ExecuteAsync(ExecutionContext ctx)
@@ -108,28 +142,19 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
     /// <inheritdoc />
     public IEnumerable<string> Validate()
     {
-        if (Duration < TimeSpan.Zero)
+        if (Mode == WaitMode.Fixed)
         {
-            yield return "Длительность не может быть отрицательной.";
-        }
+            if (Duration < TimeSpan.Zero)
+            {
+                yield return "Длительность не может быть отрицательной.";
+            }
 
-        if (JitterMs < 0)
-        {
-            yield return "Джиттер не может быть отрицательным.";
-        }
+            if (JitterMs < 0)
+            {
+                yield return "Джиттер не может быть отрицательным.";
+            }
 
-        if (Mode != WaitMode.UntilCondition)
-        {
             yield break;
-        }
-
-        if (string.IsNullOrWhiteSpace(ConditionExpression))
-        {
-            yield return "Для режима UntilCondition необходимо задать условие.";
-        }
-        else if (!ConditionRegex.IsMatch(ConditionExpression))
-        {
-            yield return "Условие должно содержать один из операторов: ==, !=, >, <, >=, <=.";
         }
 
         if (MaxWait <= TimeSpan.Zero)
@@ -140,6 +165,32 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
         if (PollInterval <= TimeSpan.Zero)
         {
             yield return "Интервал опроса должен быть больше нуля.";
+        }
+
+        if (ConditionSource == WaitConditionSource.Expression)
+        {
+            if (string.IsNullOrWhiteSpace(ConditionExpression))
+            {
+                yield return "Для режима UntilCondition необходимо задать условие.";
+            }
+            else if (!ConditionRegex.IsMatch(ConditionExpression))
+            {
+                yield return "Условие должно содержать один из операторов: ==, !=, >, <, >=, <=.";
+            }
+
+            yield break;
+        }
+
+        if (ConditionRequest is null)
+        {
+            yield return "Для HTTP-условия настройте запрос условия.";
+        }
+        else
+        {
+            foreach (var error in ConditionRequest.Validate())
+            {
+                yield return $"Запрос условия: {error}";
+            }
         }
     }
 
@@ -176,24 +227,6 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
 
     private async Task<BlockResult> ExecuteUntilConditionAsync(ExecutionContext ctx)
     {
-        if (string.IsNullOrWhiteSpace(ConditionExpression))
-        {
-            return CreateResult(
-                success: false,
-                message: "Условие ожидания не задано.",
-                elapsed: TimeSpan.Zero,
-                output: new Dictionary<string, object>());
-        }
-
-        if (!ConditionRegex.IsMatch(ConditionExpression))
-        {
-            return CreateResult(
-                success: false,
-                message: "Не удалось разобрать условие. Поддерживаются операторы ==, !=, >, <, >=, <=.",
-                elapsed: TimeSpan.Zero,
-                output: new Dictionary<string, object>());
-        }
-
         if (MaxWait <= TimeSpan.Zero)
         {
             return CreateResult(
@@ -212,15 +245,82 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
                 output: new Dictionary<string, object>());
         }
 
+        if (ConditionSource == WaitConditionSource.Expression)
+        {
+            if (string.IsNullOrWhiteSpace(ConditionExpression))
+            {
+                return CreateResult(
+                    success: false,
+                    message: "Условие ожидания не задано.",
+                    elapsed: TimeSpan.Zero,
+                    output: new Dictionary<string, object>());
+            }
+
+            if (!ConditionRegex.IsMatch(ConditionExpression))
+            {
+                return CreateResult(
+                    success: false,
+                    message: "Не удалось разобрать условие. Поддерживаются операторы ==, !=, >, <, >=, <=.",
+                    elapsed: TimeSpan.Zero,
+                    output: new Dictionary<string, object>());
+            }
+        }
+        else if (ConditionSource == WaitConditionSource.HttpRequest)
+        {
+            if (ConditionRequest is null)
+            {
+                return CreateResult(
+                    success: false,
+                    message: "HTTP-условие не настроено: задайте запрос условия.",
+                    elapsed: TimeSpan.Zero,
+                    output: new Dictionary<string, object>());
+            }
+
+            var requestErrors = ConditionRequest.Validate().ToArray();
+            if (requestErrors.Length > 0)
+            {
+                return CreateResult(
+                    success: false,
+                    message: "Запрос условия настроен некорректно: " + string.Join(" ", requestErrors),
+                    elapsed: TimeSpan.Zero,
+                    output: new Dictionary<string, object>());
+            }
+        }
+        else
+        {
+            return CreateResult(
+                success: false,
+                message: $"Неизвестный источник условия: {ConditionSource}.",
+                elapsed: TimeSpan.Zero,
+                output: new Dictionary<string, object>());
+        }
+
         var stopwatch = Stopwatch.StartNew();
-        var lastResolved = ConditionExpression;
+        var lastResolved = ConditionSource == WaitConditionSource.Expression
+            ? ConditionExpression
+            : "HTTP-запрос ещё не выполнялся";
 
         while (true)
         {
             ctx.CancellationToken.ThrowIfCancellationRequested();
 
-            var evaluation = EvaluateCondition(ctx);
-            lastResolved = evaluation.ResolvedText;
+            ConditionEvaluation evaluation;
+            if (ConditionSource == WaitConditionSource.Expression)
+            {
+                evaluation = EvaluateCondition(ctx);
+                lastResolved = evaluation.ResolvedText;
+            }
+            else
+            {
+                var requestResult = await ConditionRequest!
+                    .ExecuteAsync(ctx)
+                    .ConfigureAwait(false);
+                lastResolved = requestResult.Message;
+                evaluation = new ConditionEvaluation(
+                    IsTrue: requestResult.Success,
+                    ResolvedText: requestResult.Message,
+                    Error: null);
+            }
 
             if (evaluation.Error is not null)
             {
@@ -229,22 +329,30 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
                     success: false,
                     message: evaluation.Error,
                     elapsed: stopwatch.Elapsed,
-                    output: new Dictionary<string, object> { ["resolved"] = lastResolved });
+                    output: new Dictionary<string, object>
+                    {
+                        ["conditionSource"] = ConditionSource.ToString(),
+                        ["resolved"] = lastResolved,
+                    });
             }
 
             if (evaluation.IsTrue)
             {
                 stopwatch.Stop();
                 ctx.Logger.LogDebug(
-                    "WaitBlock: условие '{Expression}' стало истинным за {Duration}.",
-                    ConditionExpression,
+                    "WaitBlock: условие ({Source}) стало истинным за {Duration}.",
+                    ConditionSource,
                     stopwatch.Elapsed);
 
                 return CreateResult(
                     success: true,
                     message: $"Условие стало истинным за {FormatDuration(stopwatch.Elapsed)}.",
                     elapsed: stopwatch.Elapsed,
-                    output: new Dictionary<string, object> { ["resolved"] = lastResolved });
+                    output: new Dictionary<string, object>
+                    {
+                        ["conditionSource"] = ConditionSource.ToString(),
+                        ["resolved"] = lastResolved,
+                    });
             }
 
             var remaining = MaxWait - stopwatch.Elapsed;
@@ -254,10 +362,14 @@ public sealed class WaitBlock : ITestBlock, IValidatableBlock
                 return CreateResult(
                     success: false,
                     message:
-                    $"Условие '{ConditionExpression}' не стало истинным за {FormatDuration(MaxWait)}. " +
-                    $"Последнее значение: '{lastResolved}'.",
+                    $"Условие ({ConditionSource}) не стало истинным за {FormatDuration(MaxWait)}. " +
+                    $"Последний результат: '{lastResolved}'.",
                     elapsed: stopwatch.Elapsed,
-                    output: new Dictionary<string, object> { ["resolved"] = lastResolved });
+                    output: new Dictionary<string, object>
+                    {
+                        ["conditionSource"] = ConditionSource.ToString(),
+                        ["resolved"] = lastResolved,
+                    });
             }
 
             var delay = remaining < PollInterval ? remaining : PollInterval;

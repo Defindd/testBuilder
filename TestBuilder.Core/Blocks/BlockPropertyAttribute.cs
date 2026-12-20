@@ -19,6 +19,9 @@ public enum PropertyEditorType
 
     /// <summary>Поле для секретов с маскировкой ввода.</summary>
     Secret,
+
+    /// <summary>Вложенный блок, настраиваемый в отдельном окне.</summary>
+    NestedBlock,
 }
 
 /// <summary>
@@ -71,4 +74,11 @@ public sealed class BlockPropertyAttribute : Attribute
     /// Подсказка для пользователя.
     /// </summary>
     public string Description { get; }
+
+    /// <summary>
+    /// Условие отображения свойства. Например: <c>AuthType == Bearer</c>
+    /// или <c>BodyType == Json &amp;&amp; SaveRequestJson == true</c>.
+    /// Пустое значение означает, что свойство показывается всегда.
+    /// </summary>
+    public string VisibleWhen { get; set; } = string.Empty;
 }

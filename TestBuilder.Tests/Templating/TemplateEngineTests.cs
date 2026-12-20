@@ -104,6 +104,19 @@ public sealed class TemplateEngineTests
     }
 
     [Fact]
+    public void Resolve_RandomString_ReturnsRequestedLength()
+    {
+        var engine = new TemplateEngine();
+
+        var defaultString = engine.Resolve("{{random.string}}", new Dictionary<string, object>());
+        var customString = engine.Resolve("{{random.string:8}}", new Dictionary<string, object>());
+
+        defaultString.Should().HaveLength(16);
+        defaultString.Should().MatchRegex("^[A-Za-z0-9]+$");
+        customString.Should().HaveLength(8);
+    }
+
+    [Fact]
     public void Resolve_RandomUuid_ReturnsValidGuid()
     {
         var engine = new TemplateEngine();

@@ -1,5 +1,8 @@
 using System.Text.Json;
 using FluentAssertions;
+using TestBuilder.Blocks;
+using TestBuilder.Blocks.Api;
+using TestBuilder.Blocks.Wait;
 using TestBuilder.Core.Blocks;
 using TestBuilder.Core.Checks;
 using TestBuilder.Core.Scenarios;
@@ -56,6 +59,54 @@ public sealed class JsonSetupTests
         block.Delay.Should().Be(TimeSpan.FromSeconds(1.5));
         block.Mode.Should().Be(FakeMode.Second);
         block.Items.Should().ContainSingle().Which.Key.Should().Be("a");
+    }
+
+    [Fact]
+    public void SerializeAndDeserialize_PreservesWaitConditionRequest()
+    {
+        var registry = new BlockRegistry();
+        registry.AddBuiltInBlocks();
+        var options = JsonSetup.CreateDefault(registry);
+        var scenario = new TestScenario
+        {
+            Name = "Ожидание с запросом",
+            Blocks =
+            {
+                new WaitBlock
+                {
+                    Mode = WaitMode.UntilCondition,
+                    ConditionSource = WaitConditionSource.HttpRequest,
+                    ConditionRequest = new ApiRequestBlock
+                    {
+                        Method = HttpMethodType.Post,
+                        Url = "https://example.test/check",
+                        BodyType = HttpBodyType.Json,
+                        Body = """{"id":42}""",
+                        ResponseChecks =
+                        {
+                            new JsonPathCheck
+                            {
+                                Path = "$.ready",
+                                Operator = CheckOperator.Equals,
+                                ExpectedValue = "true",
+                            },
+                        },
+                    },
+                },
+            },
+        };
+
+        var json = JsonSerializer.Serialize(scenario, options);
+        var loaded = JsonSerializer.Deserialize<TestScenario>(json, options);
+
+        loaded.Should().NotBeNull();
+        var wait = loaded!.Blocks.Should().ContainSingle().Which.Should().BeOfType<WaitBlock>().Which;
+        wait.ConditionSource.Should().Be(WaitConditionSource.HttpRequest);
+        wait.ConditionRequest.Should().NotBeNull();
+        wait.ConditionRequest!.Url.Should().Be("https://example.test/check");
+        wait.ConditionRequest.Method.Should().Be(HttpMethodType.Post);
+        wait.ConditionRequest.Body.Should().Be("""{"id":42}""");
+        wait.ConditionRequest.ResponseChecks.Should().ContainSingle();
     }
 
     [Fact]

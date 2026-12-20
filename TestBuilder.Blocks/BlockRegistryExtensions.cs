@@ -1,5 +1,6 @@
 using TestBuilder.Blocks.Api;
 using TestBuilder.Blocks.Elma365;
+using TestBuilder.Blocks.Http;
 using TestBuilder.Blocks.Wait;
 using TestBuilder.Core.Blocks;
 
@@ -23,6 +24,7 @@ public static class BlockRegistryExtensions
         registry.Register(new WaitBlockFactory());
         registry.Register(new ApiRequestBlockFactory());
         registry.Register(new CheckDataBlockFactory());
+        registry.Register(new ReceiveRequestBlockFactory());
 
         return registry;
     }

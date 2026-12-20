@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using TestBuilder.Blocks.Api;
 using TestBuilder.Core.Blocks;
 using TestBuilder.Core.Checks;
 using TestBuilder.UI.Json;
@@ -79,6 +80,17 @@ public sealed class PropertyInspectorControl : UserControl
         {
             Controls.Add(BuildTable(_target));
         }
+        else
+        {
+            Controls.Add(new Label
+            {
+                Dock = DockStyle.Top,
+                AutoSize = true,
+                ForeColor = SystemColors.GrayText,
+                Padding = new Padding(12),
+                Text = "Выберите шаг в списке слева или нажмите «Добавить».",
+            });
+        }
 
         ResumeLayout(performLayout: true);
     }
@@ -96,7 +108,8 @@ public sealed class PropertyInspectorControl : UserControl
                 item.Attribute is not null &&
                 item.Property.CanRead &&
                 item.Property.CanWrite &&
-                item.Property.GetIndexParameters().Length == 0)
+                item.Property.GetIndexParameters().Length == 0 &&
+                IsVisible(target, item.Attribute.VisibleWhen))
             .OrderBy(item => item.Attribute!.Order)
             .ThenBy(item => item.Property.Name, StringComparer.Ordinal)
             .ToArray();
@@ -190,8 +203,71 @@ public sealed class PropertyInspectorControl : UserControl
                 CreateTextBox(target, property, currentValue, multiline: true, secret: false),
             PropertyEditorType.Secret when propertyType == typeof(string) =>
                 CreateTextBox(target, property, currentValue, multiline: false, secret: true),
+            PropertyEditorType.NestedBlock =>
+                CreateNestedBlockEditor(target, property, currentValue),
             _ => CreateAutoEditor(target, property, propertyType, currentValue),
         };
+    }
+
+    private Control CreateNestedBlockEditor(
+        object target,
+        PropertyInfo property,
+        object? currentValue)
+    {
+        var panel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            Height = 56,
+            MinimumSize = new Size(0, 56),
+        };
+
+        var summary = new Label
+        {
+            Dock = DockStyle.Fill,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Padding = new Padding(4, 0, 4, 0),
+            Text = "Запрос не настроен",
+        };
+
+        var button = new Button
+        {
+            Text = "Настроить запрос…",
+            Dock = DockStyle.Right,
+            Width = 150,
+            UseVisualStyleBackColor = true,
+        };
+        button.Click += (_, _) =>
+        {
+            var block = currentValue as ApiRequestBlock;
+            if (block is null)
+            {
+                block = new ApiRequestBlock { Title = "Условие ожидания" };
+                currentValue = block;
+            }
+
+            using var dialog = new NestedBlockDialog(block, _jsonVariables);
+            dialog.ShowDialog(FindForm());
+
+            property.SetValue(target, block);
+            currentValue = block;
+            summary.Text = block.Url.Length > 0
+                ? $"{block.Method} {block.Url}"
+                : "Запрос не настроен";
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        };
+
+        panel.Controls.Add(summary);
+        panel.Controls.Add(button);
+
+        if (currentValue is ApiRequestBlock existing)
+        {
+            summary.Text = existing.Url.Length > 0
+                ? $"{existing.Method} {existing.Url}"
+                : "Запрос не настроен";
+        }
+
+        return panel;
     }
 
     private Control CreateAutoEditor(
@@ -375,10 +451,21 @@ public sealed class PropertyInspectorControl : UserControl
             Width = 70,
             Height = 26,
             UseVisualStyleBackColor = true,
-            Margin = new Padding(0),
+            Margin = new Padding(0, 0, 6, 0),
         };
         numberButton.Click += (_, _) => InsertToken(textBox, "{{random.number}}");
         _toolTip.SetToolTip(numberButton, "Вставить {{random.number}}");
+
+        var stringButton = new Button
+        {
+            Text = "Строка",
+            Width = 70,
+            Height = 26,
+            UseVisualStyleBackColor = true,
+            Margin = new Padding(0),
+        };
+        stringButton.Click += (_, _) => InsertToken(textBox, "{{random.string}}");
+        _toolTip.SetToolTip(stringButton, "Вставить {{random.string}}");
 
         var suggestions = new ListBox
         {
@@ -425,6 +512,7 @@ public sealed class PropertyInspectorControl : UserControl
 
         buttons.Controls.Add(uuidButton);
         buttons.Controls.Add(numberButton);
+        buttons.Controls.Add(stringButton);
         panel.Controls.Add(textBox, 0, 0);
         panel.Controls.Add(buttons, 0, 1);
         panel.Controls.Add(suggestions, 0, 2);
@@ -896,13 +984,81 @@ public sealed class PropertyInspectorControl : UserControl
                 converted = Convert.ChangeType(value, targetType, CultureInfo.InvariantCulture);
             }
 
+            var visibilityBefore = GetVisibilitySignature(target);
             property.SetValue(target, converted);
             ValueChanged?.Invoke(this, EventArgs.Empty);
+
+            if (ReferenceEquals(_target, target) &&
+                !string.Equals(
+                    visibilityBefore,
+                    GetVisibilitySignature(target),
+                    StringComparison.Ordinal))
+            {
+                Rebuild();
+            }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"PropertyInspector: не удалось записать {property.Name}: {ex.Message}");
         }
+    }
+
+    private static bool IsVisible(object target, string condition)
+    {
+        if (string.IsNullOrWhiteSpace(condition))
+        {
+            return true;
+        }
+
+        foreach (var rawCondition in condition.Split(
+                     "&&",
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var isNotEqual = rawCondition.Contains("!=", StringComparison.Ordinal);
+            var separator = isNotEqual ? "!=" : "==";
+            var parts = rawCondition.Split(
+                separator,
+                StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (parts.Length != 2)
+            {
+                continue;
+            }
+
+            var property = target.GetType().GetProperty(
+                parts[0],
+                BindingFlags.Public | BindingFlags.Instance | BindingFlags.IgnoreCase);
+            if (property is null)
+            {
+                return false;
+            }
+
+            var actual = Convert.ToString(
+                property.GetValue(target),
+                CultureInfo.InvariantCulture) ?? string.Empty;
+            var expected = parts[1].Trim().Trim('"', '\'');
+            var equal = string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase);
+            if (isNotEqual == equal)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string GetVisibilitySignature(object target)
+    {
+        return string.Join(
+            "|",
+            target.GetType()
+                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(property => property.GetCustomAttribute<BlockPropertyAttribute>() is not null)
+                .Where(property =>
+                    IsVisible(
+                        target,
+                        property.GetCustomAttribute<BlockPropertyAttribute>()!.VisibleWhen))
+                .Select(property => property.Name)
+                .OrderBy(name => name, StringComparer.Ordinal));
     }
 
     private sealed class EnumOption

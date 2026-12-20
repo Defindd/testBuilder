@@ -96,7 +96,12 @@ public sealed class CheckDataBlock : ITestBlock, IValidatableBlock
     /// <summary>
     /// Идентификатор объекта. Используется в режиме поиска по ID.
     /// </summary>
-    [BlockProperty("ID объекта", 7, PropertyEditorType.Auto, "Например: {{createdObjectId}}")]
+    [BlockProperty(
+        "ID объекта",
+        7,
+        PropertyEditorType.Auto,
+        "Например: {{createdObjectId}}",
+        VisibleWhen = "SearchMode == ByObjectId")]
     public string ObjectId { get; set; } = string.Empty;
 
     /// <summary>
@@ -106,7 +111,8 @@ public sealed class CheckDataBlock : ITestBlock, IValidatableBlock
         "Фильтр",
         8,
         PropertyEditorType.MultilineText,
-        "JSON-тело для POST /pub/v1/app/{namespace}/{code}/list")]
+        "JSON-тело для POST /pub/v1/app/{namespace}/{code}/list",
+        VisibleWhen = "SearchMode == ByFilter")]
     public string Filter { get; set; } = string.Empty;
 
     /// <summary>

@@ -1,0 +1,8 @@
+{
+  "owner": "Defindd",
+  "repository": "testBuilder",
+  "assetName": "TestBuilder.UI.exe",
+  "checksumAssetName": "TestBuilder.UI.exe.sha256",
+  "checkOnStartup": true,
+  "autoInstall": true
+}

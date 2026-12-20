@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace TestBuilder.Core.Execution;
 
 /// <summary>
@@ -39,4 +41,9 @@ public sealed class StepResult
     /// Сериализованные выходные данные шага (JSON), если они есть.
     /// </summary>
     public string? OutputJson { get; init; }
+
+    /// <summary>
+    /// Структурированные детали шага: запрос, ответ, проверки и т.п.
+    /// </summary>
+    public Dictionary<string, JsonElement>? Details { get; init; }
 }
