@@ -322,7 +322,25 @@ public sealed class MainForm : Form
 
         if (menu.Items.Count > 0)
         {
-            menu.Closed += (_, _) => menu.Dispose();
+            // ContextMenuStrip сначала завершает обработку клика по пункту
+            // (OnItemClicked), и только потом можно безопасно освободить меню.
+            // Синхронный Dispose в Closed приводит к ObjectDisposedException.
+            menu.Closed += (_, _) =>
+            {
+                if (!IsHandleCreated)
+                {
+                    return;
+                }
+
+                try
+                {
+                    BeginInvoke(new Action(menu.Dispose));
+                }
+                catch (InvalidOperationException)
+                {
+                    // Форма уже закрывается — освобождение выполнит GC.
+                }
+            };
             menu.Show(Cursor.Position);
         }
     }
