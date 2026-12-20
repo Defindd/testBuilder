@@ -627,8 +627,11 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
 
         var method = requestLine[0].Trim();
         var target = requestLine[1].Trim();
-        var pathAndQuery = Uri.TryCreate(target, UriKind.Absolute, out var absoluteUri)
-            ? absoluteUri.PathAndQuery
+        var pathAndQuery = target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                           target.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            ? Uri.TryCreate(target, UriKind.Absolute, out var absoluteUri)
+                ? absoluteUri.PathAndQuery
+                : target
             : target;
         var queryIndex = pathAndQuery.IndexOf('?');
         var path = queryIndex >= 0 ? pathAndQuery[..queryIndex] : pathAndQuery;

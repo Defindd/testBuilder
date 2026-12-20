@@ -391,7 +391,7 @@ dotnet publish .\TestBuilder.Runner\TestBuilder.Runner.csproj `
 
 ## Релизы и автообновление
 
-Версия приложения задаётся в `Directory.Build.props` (`1.0.0`) и переопределяется
+Версия приложения задаётся в `Directory.Build.props` (`1.0.1`) и переопределяется
 версией тега при релизе. Схема версий — **SemVer** и теги только вида:
 
 ```text
