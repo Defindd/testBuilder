@@ -57,7 +57,9 @@ public sealed class UpdateDialog : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            Text = _info.Notes,
+            Text = string.IsNullOrWhiteSpace(_info.Notes)
+                ? "Описание релиза доступно на GitHub."
+                : _info.Notes,
             Margin = new Padding(12),
         };
 

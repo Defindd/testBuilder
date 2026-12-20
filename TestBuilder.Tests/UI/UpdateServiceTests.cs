@@ -55,6 +55,39 @@ public sealed class UpdateServiceTests
     }
 
     [Fact]
+    public async Task CheckForUpdatesAsync_ApiRateLimited_FallsBackToWebRedirect()
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (string.Equals(request.RequestUri?.Host, "api.github.com", StringComparison.OrdinalIgnoreCase))
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            }
+
+            var response = new HttpResponseMessage(HttpStatusCode.OK);
+            response.RequestMessage = new HttpRequestMessage(
+                HttpMethod.Get,
+                "https://github.com/owner/repo/releases/tag/v2.0.0");
+            return response;
+        });
+        var service = new UpdateService(
+            new HttpClient(handler),
+            NullLogger.Instance,
+            new Version(1, 0, 0));
+
+        var info = await service.CheckForUpdatesAsync(
+            new UpdateOptions { Owner = "owner", Repository = "repo" },
+            CancellationToken.None);
+
+        info.Should().NotBeNull();
+        info!.Version.Should().Be(new Version(2, 0, 0));
+        info.DownloadUrl.Should().Be(
+            "https://github.com/owner/repo/releases/download/v2.0.0/TestBuilder.UI.exe");
+        info.ChecksumUrl.Should().Be(
+            "https://github.com/owner/repo/releases/download/v2.0.0/TestBuilder.UI.exe.sha256");
+    }
+
+    [Fact]
     public async Task CheckForUpdatesAsync_SameOrOlderRelease_ReturnsNull()
     {
         const string json = """{"tag_name":"v1.0.0","assets":[]}""";

@@ -97,6 +97,15 @@ public sealed class UpdateService
             return null;
         }
 
+        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden ||
+            (int)response.StatusCode == 429)
+        {
+            _logger.LogWarning(
+                "GitHub API вернул {Status}; пробую определить последний релиз через web-редирект.",
+                (int)response.StatusCode);
+            return await CheckViaWebAsync(options, ct).ConfigureAwait(false);
+        }
+
         response.EnsureSuccessStatusCode();
         using var document = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
@@ -172,6 +181,63 @@ public sealed class UpdateService
             downloadUrl,
             checksumUrl,
             assetSize);
+    }
+
+    /// <summary>
+    /// Резервная проверка последнего релиза без GitHub API (через web-редирект
+    /// <c>/releases/latest</c>). Нужна при исчерпании анонимного rate limit.
+    /// </summary>
+    private async Task<UpdateInfo?> CheckViaWebAsync(UpdateOptions options, CancellationToken ct)
+    {
+        var url = $"https://github.com/{options.Owner}/{options.Repository}/releases/latest";
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        AddHeaders(request, options.Token, api: false);
+        using var response = await _httpClient.SendAsync(request, ct).ConfigureAwait(false);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
+
+        response.EnsureSuccessStatusCode();
+        var finalUri = response.RequestMessage?.RequestUri;
+        const string tagMarker = "/releases/tag/";
+        var path = finalUri?.AbsolutePath ?? string.Empty;
+        var index = path.IndexOf(tagMarker, StringComparison.OrdinalIgnoreCase);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var tag = Uri.UnescapeDataString(
+            path[(index + tagMarker.Length)..].Trim('/'));
+        var versionText = tag.TrimStart('v', 'V');
+        if (!Version.TryParse(versionText, out var parsedLatest))
+        {
+            _logger.LogWarning("Релиз '{Tag}' имеет нераспознаваемую версию.", tag);
+            return null;
+        }
+
+        var latest = NormalizeVersion(parsedLatest);
+        if (latest <= CurrentVersion)
+        {
+            return null;
+        }
+
+        var releaseBase =
+            $"https://github.com/{options.Owner}/{options.Repository}/releases/download/{Uri.EscapeDataString(tag)}/";
+        var downloadUrl = releaseBase + Uri.EscapeDataString(options.AssetName);
+        var checksumUrl = string.IsNullOrWhiteSpace(options.ChecksumAssetName)
+            ? null
+            : releaseBase + Uri.EscapeDataString(options.ChecksumAssetName);
+
+        return new UpdateInfo(
+            latest,
+            tag,
+            tag,
+            string.Empty,
+            downloadUrl,
+            checksumUrl,
+            0);
     }
 
     /// <summary>
