@@ -18,6 +18,7 @@ public sealed class PropertyInspectorControl : UserControl
     private readonly ToolTip _toolTip = new();
     private IReadOnlyList<JsonVariableInfo> _jsonVariables = Array.Empty<JsonVariableInfo>();
     private object? _target;
+    private bool _rebuildScheduled;
 
     /// <summary>
     /// Возникает после успешной записи изменённого значения в целевой объект.
@@ -994,12 +995,50 @@ public sealed class PropertyInspectorControl : UserControl
                     GetVisibilitySignature(target),
                     StringComparison.Ordinal))
             {
-                Rebuild();
+                ScheduleRebuild();
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"PropertyInspector: не удалось записать {property.Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Перестраивает инспектор после завершения текущего события выбора.
+    /// Синхронный Rebuild внутри SelectedIndexChanged/CheckedChanged уничтожает
+    /// сам элемент управления, который ещё обрабатывает событие, и приводит
+    /// к зависанию или ObjectDisposedException.
+    /// </summary>
+    private void ScheduleRebuild()
+    {
+        if (IsDisposed || _rebuildScheduled)
+        {
+            return;
+        }
+
+        _rebuildScheduled = true;
+        if (!IsHandleCreated)
+        {
+            _rebuildScheduled = false;
+            Rebuild();
+            return;
+        }
+
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                _rebuildScheduled = false;
+                if (!IsDisposed)
+                {
+                    Rebuild();
+                }
+            }));
+        }
+        catch (InvalidOperationException)
+        {
+            _rebuildScheduled = false;
         }
     }
 

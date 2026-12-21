@@ -1,64 +1,64 @@
-# TestBuilder.MockServer — развёртывание
+﻿# TestBuilder.MockServer вЂ” СЂР°Р·РІС‘СЂС‚С‹РІР°РЅРёРµ
 
-Сервис принимает регистрации удалённых моков от TestBuilder и обслуживает публичные
-вызовы через ingress:
+РЎРµСЂРІРёСЃ РїСЂРёРЅРёРјР°РµС‚ СЂРµРіРёСЃС‚СЂР°С†РёРё СѓРґР°Р»С‘РЅРЅС‹С… РјРѕРєРѕРІ РѕС‚ TestBuilder Рё РѕР±СЃР»СѓР¶РёРІР°РµС‚ РїСѓР±Р»РёС‡РЅС‹Рµ
+РІС‹Р·РѕРІС‹ С‡РµСЂРµР· ingress:
 
 ```text
 https://spb-hubelma-dev.office.lenta.com/testBuilder/m/{mockId}/webhook
 ```
 
-## Состав
+## РЎРѕСЃС‚Р°РІ
 
 ```text
 deploy/
-  docker/Dockerfile          образ MockServer
-  kind/kind-config.yaml      пример Kind с ingress-портами
+  docker/Dockerfile          РѕР±СЂР°Р· MockServer
+  kind/kind-config.yaml      РїСЂРёРјРµСЂ Kind СЃ ingress-РїРѕСЂС‚Р°РјРё
   k8s/
     00-namespace.yaml        namespace testbuilder
-    10-deployment.yaml       Deployment, 1 реплика
+    10-deployment.yaml       Deployment, 1 СЂРµРїР»РёРєР°
     20-service.yaml          ClusterIP :8080
     30-ingress.yaml          host + /testBuilder + TLS
     kustomization.yaml
-    secret.example.yaml      необязательный SERVICE_TOKEN
+    secret.example.yaml      РЅРµРѕР±СЏР·Р°С‚РµР»СЊРЅС‹Р№ SERVICE_TOKEN
 ```
 
-## 1. Загрузить образ
+## 1. Р—Р°РіСЂСѓР·РёС‚СЊ РѕР±СЂР°Р·
 
-Готовый архив: `TestBuilder.MockServer-1.1.0-docker.tar`. Он также входит в
-`TestBuilder.MockServer-1.1.0-k8s-bundle.zip` вместе с linux-сборкой и каталогом `deploy`.
+Р“РѕС‚РѕРІС‹Р№ Р°СЂС…РёРІ: `TestBuilder.MockServer-1.1.1-docker.tar`. РћРЅ С‚Р°РєР¶Рµ РІС…РѕРґРёС‚ РІ
+`TestBuilder.MockServer-1.1.1-k8s-bundle.zip` РІРјРµСЃС‚Рµ СЃ linux-СЃР±РѕСЂРєРѕР№ Рё РєР°С‚Р°Р»РѕРіРѕРј `deploy`.
 
 ```powershell
-docker load -i .\TestBuilder.MockServer-1.1.0-docker.tar
+docker load -i .\TestBuilder.MockServer-1.1.1-docker.tar
 docker images testbuilder-mockserver
 ```
 
-### Если используется Kind
+### Р•СЃР»Рё РёСЃРїРѕР»СЊР·СѓРµС‚СЃСЏ Kind
 
 ```powershell
-kind load docker-image testbuilder-mockserver:1.1.0 --name <cluster-name>
+kind load docker-image testbuilder-mockserver:1.1.1 --name <cluster-name>
 ```
 
-или:
+РёР»Рё:
 
 ```powershell
-kind load image-archive .\TestBuilder.MockServer-1.1.0-docker.tar --name <cluster-name>
+kind load image-archive .\TestBuilder.MockServer-1.1.1-docker.tar --name <cluster-name>
 ```
 
-В deployment указан образ `testbuilder-mockserver:1.1.0` и `imagePullPolicy: IfNotPresent`.
+Р’ deployment СѓРєР°Р·Р°РЅ РѕР±СЂР°Р· `testbuilder-mockserver:1.1.1` Рё `imagePullPolicy: IfNotPresent`.
 
-### Если образ заливается в корпоративный registry
+### Р•СЃР»Рё РѕР±СЂР°Р· Р·Р°Р»РёРІР°РµС‚СЃСЏ РІ РєРѕСЂРїРѕСЂР°С‚РёРІРЅС‹Р№ registry
 
 ```powershell
-docker tag testbuilder-mockserver:1.1.0 <registry>/<namespace>/testbuilder-mockserver:1.1.0
-docker push <registry>/<namespace>/testbuilder-mockserver:1.1.0
+docker tag testbuilder-mockserver:1.1.1 <registry>/<namespace>/testbuilder-mockserver:1.1.1
+docker push <registry>/<namespace>/testbuilder-mockserver:1.1.1
 ```
 
-Замените `image:` в `deploy/k8s/10-deployment.yaml` на новый адрес.
+Р—Р°РјРµРЅРёС‚Рµ `image:` РІ `deploy/k8s/10-deployment.yaml` РЅР° РЅРѕРІС‹Р№ Р°РґСЂРµСЃ.
 
-## 2. TLS-сертификат
+## 2. TLS-СЃРµСЂС‚РёС„РёРєР°С‚
 
-Сертификат для `spb-hubelma-dev.office.lenta.com` кладётся в secret
-`testbuilder-tls` в namespace `testbuilder`:
+РЎРµСЂС‚РёС„РёРєР°С‚ РґР»СЏ `spb-hubelma-dev.office.lenta.com` РєР»Р°РґС‘С‚СЃСЏ РІ secret
+`testbuilder-tls` РІ namespace `testbuilder`:
 
 ```powershell
 kubectl create namespace testbuilder --dry-run=client -o yaml | kubectl apply -f -
@@ -67,75 +67,75 @@ kubectl -n testbuilder create secret tls testbuilder-tls `
   --key=.\certs\spb-hubelma-dev.office.lenta.com.key
 ```
 
-Ingress использует `ingressClassName: nginx`. Если в кластере другой ingress
-controller — поменяйте класс и, при необходимости, annotations.
+Ingress РёСЃРїРѕР»СЊР·СѓРµС‚ `ingressClassName: nginx`. Р•СЃР»Рё РІ РєР»Р°СЃС‚РµСЂРµ РґСЂСѓРіРѕР№ ingress
+controller вЂ” РїРѕРјРµРЅСЏР№С‚Рµ РєР»Р°СЃСЃ Рё, РїСЂРё РЅРµРѕР±С…РѕРґРёРјРѕСЃС‚Рё, annotations.
 
-## 3. Применить манифесты
+## 3. РџСЂРёРјРµРЅРёС‚СЊ РјР°РЅРёС„РµСЃС‚С‹
 
 ```powershell
 kubectl apply -k .\deploy\k8s
 kubectl -n testbuilder get pods,svc,ingress
 ```
 
-Проверка:
+РџСЂРѕРІРµСЂРєР°:
 
 ```powershell
 kubectl -n testbuilder port-forward svc/testbuilder-mockserver 5080:8080
-# в другом окне:
+# РІ РґСЂСѓРіРѕРј РѕРєРЅРµ:
 curl.exe http://127.0.0.1:5080/testBuilder/healthz
 ```
 
-Через ingress:
+Р§РµСЂРµР· ingress:
 
 ```text
 https://spb-hubelma-dev.office.lenta.com/testBuilder/healthz
 ```
 
-Для Kind с примером `deploy/kind/kind-config.yaml` ingress-порты проброшены как
-`8080 -> 80` и `8443 -> 443`:
+Р”Р»СЏ Kind СЃ РїСЂРёРјРµСЂРѕРј `deploy/kind/kind-config.yaml` ingress-РїРѕСЂС‚С‹ РїСЂРѕР±СЂРѕС€РµРЅС‹ РєР°Рє
+`8080 -> 80` Рё `8443 -> 443`:
 
 ```text
 http://127.0.0.1:8080/testBuilder/healthz
-https://127.0.0.1:8443/testBuilder/healthz   (-k для self-signed)
+https://127.0.0.1:8443/testBuilder/healthz   (-k РґР»СЏ self-signed)
 ```
 
-Если Kind уже создан, добавьте проброс портов в его конфиг или используйте
-`kubectl port-forward` / существующий ingress.
+Р•СЃР»Рё Kind СѓР¶Рµ СЃРѕР·РґР°РЅ, РґРѕР±Р°РІСЊС‚Рµ РїСЂРѕР±СЂРѕСЃ РїРѕСЂС‚РѕРІ РІ РµРіРѕ РєРѕРЅС„РёРі РёР»Рё РёСЃРїРѕР»СЊР·СѓР№С‚Рµ
+`kubectl port-forward` / СЃСѓС‰РµСЃС‚РІСѓСЋС‰РёР№ ingress.
 
-## 4. Настройки сервиса
+## 4. РќР°СЃС‚СЂРѕР№РєРё СЃРµСЂРІРёСЃР°
 
-Переменные окружения Deployment:
+РџРµСЂРµРјРµРЅРЅС‹Рµ РѕРєСЂСѓР¶РµРЅРёСЏ Deployment:
 
-| Переменная | Значение |
+| РџРµСЂРµРјРµРЅРЅР°СЏ | Р—РЅР°С‡РµРЅРёРµ |
 |---|---|
 | `ASPNETCORE_URLS` | `http://+:8080` |
 | `PATHBASE` | `/testBuilder` |
 | `PUBLIC_BASE_URL` | `https://spb-hubelma-dev.office.lenta.com/testBuilder` |
-| `SERVICE_TOKEN` | необязательный; из secret `testbuilder-mockserver` |
+| `SERVICE_TOKEN` | РЅРµРѕР±СЏР·Р°С‚РµР»СЊРЅС‹Р№; РёР· secret `testbuilder-mockserver` |
 
-Ingress **не должен обрезать префикс** `/testBuilder`: сервис сам использует
-`PathBase=/testBuilder`. В `30-ingress.yaml` путь передаётся как есть.
+Ingress **РЅРµ РґРѕР»Р¶РµРЅ РѕР±СЂРµР·Р°С‚СЊ РїСЂРµС„РёРєСЃ** `/testBuilder`: СЃРµСЂРІРёСЃ СЃР°Рј РёСЃРїРѕР»СЊР·СѓРµС‚
+`PathBase=/testBuilder`. Р’ `30-ingress.yaml` РїСѓС‚СЊ РїРµСЂРµРґР°С‘С‚СЃСЏ РєР°Рє РµСЃС‚СЊ.
 
-Тело запросов не ограничивается:
+РўРµР»Рѕ Р·Р°РїСЂРѕСЃРѕРІ РЅРµ РѕРіСЂР°РЅРёС‡РёРІР°РµС‚СЃСЏ:
 
 - Kestrel: `MaxRequestBodySize = null`;
 - nginx ingress: `proxy-body-size: "0"`.
 
-## 5. Несколько вызовов и TTL
+## 5. РќРµСЃРєРѕР»СЊРєРѕ РІС‹Р·РѕРІРѕРІ Рё TTL
 
-- Состояние хранится в памяти; запускайте **одну реплику**.
-- Сессия живёт `max(300, TimeoutSeconds + 60)` секунд.
-- После достижения `expectedRequestCount` новые вызовы до истечения TTL всё равно
-  получают настроенный ответ.
-- `expectedRequestCount = 0` — блок ждёт до таймаута и собирает все пришедшие вызовы.
-- При рестарте pod-а активные сессии пропадают — это ожидаемо для mock-сервиса.
+- РЎРѕСЃС‚РѕСЏРЅРёРµ С…СЂР°РЅРёС‚СЃСЏ РІ РїР°РјСЏС‚Рё; Р·Р°РїСѓСЃРєР°Р№С‚Рµ **РѕРґРЅСѓ СЂРµРїР»РёРєСѓ**.
+- РЎРµСЃСЃРёСЏ Р¶РёРІС‘С‚ `max(300, TimeoutSeconds + 60)` СЃРµРєСѓРЅРґ.
+- РџРѕСЃР»Рµ РґРѕСЃС‚РёР¶РµРЅРёСЏ `expectedRequestCount` РЅРѕРІС‹Рµ РІС‹Р·РѕРІС‹ РґРѕ РёСЃС‚РµС‡РµРЅРёСЏ TTL РІСЃС‘ СЂР°РІРЅРѕ
+  РїРѕР»СѓС‡Р°СЋС‚ РЅР°СЃС‚СЂРѕРµРЅРЅС‹Р№ РѕС‚РІРµС‚.
+- `expectedRequestCount = 0` вЂ” Р±Р»РѕРє Р¶РґС‘С‚ РґРѕ С‚Р°Р№РјР°СѓС‚Р° Рё СЃРѕР±РёСЂР°РµС‚ РІСЃРµ РїСЂРёС€РµРґС€РёРµ РІС‹Р·РѕРІС‹.
+- РџСЂРё СЂРµСЃС‚Р°СЂС‚Рµ pod-Р° Р°РєС‚РёРІРЅС‹Рµ СЃРµСЃСЃРёРё РїСЂРѕРїР°РґР°СЋС‚ вЂ” СЌС‚Рѕ РѕР¶РёРґР°РµРјРѕ РґР»СЏ mock-СЃРµСЂРІРёСЃР°.
 
-## 6. Доступ и токены
+## 6. Р”РѕСЃС‚СѓРї Рё С‚РѕРєРµРЅС‹
 
-Сейчас **токен вызывающей системы не требуется**: любой, кто знает URL с `mockId`,
-может вызвать мок. `mockId` — случайный 32-символьный идентификатор.
+РЎРµР№С‡Р°СЃ **С‚РѕРєРµРЅ РІС‹Р·С‹РІР°СЋС‰РµР№ СЃРёСЃС‚РµРјС‹ РЅРµ С‚СЂРµР±СѓРµС‚СЃСЏ**: Р»СЋР±РѕР№, РєС‚Рѕ Р·РЅР°РµС‚ URL СЃ `mockId`,
+РјРѕР¶РµС‚ РІС‹Р·РІР°С‚СЊ РјРѕРє. `mockId` вЂ” СЃР»СѓС‡Р°Р№РЅС‹Р№ 32-СЃРёРјРІРѕР»СЊРЅС‹Р№ РёРґРµРЅС‚РёС„РёРєР°С‚РѕСЂ.
 
-Опционально можно включить сервисный токен только для control API (`/api/*`):
+РћРїС†РёРѕРЅР°Р»СЊРЅРѕ РјРѕР¶РЅРѕ РІРєР»СЋС‡РёС‚СЊ СЃРµСЂРІРёСЃРЅС‹Р№ С‚РѕРєРµРЅ С‚РѕР»СЊРєРѕ РґР»СЏ control API (`/api/*`):
 
 ```powershell
 [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
@@ -144,31 +144,31 @@ kubectl -n testbuilder create secret generic testbuilder-mockserver `
 kubectl -n testbuilder rollout restart deployment/testbuilder-mockserver
 ```
 
-После этого в блоке «Прием запроса» нужно заполнить «Токен сервиса». Сервис сравнивает
-его с `X-Mock-Service-Token` за постоянное время. Публичный `/m/*` endpoint при этом
-не защищается сервисным токеном.
+РџРѕСЃР»Рµ СЌС‚РѕРіРѕ РІ Р±Р»РѕРєРµ В«РџСЂРёРµРј Р·Р°РїСЂРѕСЃР°В» РЅСѓР¶РЅРѕ Р·Р°РїРѕР»РЅРёС‚СЊ В«РўРѕРєРµРЅ СЃРµСЂРІРёСЃР°В». РЎРµСЂРІРёСЃ СЃСЂР°РІРЅРёРІР°РµС‚
+РµРіРѕ СЃ `X-Mock-Service-Token` Р·Р° РїРѕСЃС‚РѕСЏРЅРЅРѕРµ РІСЂРµРјСЏ. РџСѓР±Р»РёС‡РЅС‹Р№ `/m/*` endpoint РїСЂРё СЌС‚РѕРј
+РЅРµ Р·Р°С‰РёС‰Р°РµС‚СЃСЏ СЃРµСЂРІРёСЃРЅС‹Рј С‚РѕРєРµРЅРѕРј.
 
-Если позже понадобится токен вызывающей системы, его можно проверять существующим
-механизмом **ExpectedHeaders** блока: например, `X-Mock-Token: <secret>`. Это не
-шифрование, но в сочетании с HTTPS и allowlist достаточно для тестового контура.
+Р•СЃР»Рё РїРѕР·Р¶Рµ РїРѕРЅР°РґРѕР±РёС‚СЃСЏ С‚РѕРєРµРЅ РІС‹Р·С‹РІР°СЋС‰РµР№ СЃРёСЃС‚РµРјС‹, РµРіРѕ РјРѕР¶РЅРѕ РїСЂРѕРІРµСЂСЏС‚СЊ СЃСѓС‰РµСЃС‚РІСѓСЋС‰РёРј
+РјРµС…Р°РЅРёР·РјРѕРј **ExpectedHeaders** Р±Р»РѕРєР°: РЅР°РїСЂРёРјРµСЂ, `X-Mock-Token: <secret>`. Р­С‚Рѕ РЅРµ
+С€РёС„СЂРѕРІР°РЅРёРµ, РЅРѕ РІ СЃРѕС‡РµС‚Р°РЅРёРё СЃ HTTPS Рё allowlist РґРѕСЃС‚Р°С‚РѕС‡РЅРѕ РґР»СЏ С‚РµСЃС‚РѕРІРѕРіРѕ РєРѕРЅС‚СѓСЂР°.
 
-## 7. Настройка блока в TestBuilder
-
-```text
-Режим:             Удалённый MockServer
-Адрес MockServer:  https://spb-hubelma-dev.office.lenta.com/testBuilder
-Токен сервиса:     (пусто, если SERVICE_TOKEN не включён)
-Путь:              /webhook
-Ожидать запросов:  2
-```
-
-Запустите сценарий. Пока блок ждёт, в логе UI появится строка:
+## 7. РќР°СЃС‚СЂРѕР№РєР° Р±Р»РѕРєР° РІ TestBuilder
 
 ```text
-Мок зарегистрирован: https://spb-hubelma-dev.office.lenta.com/testBuilder/m/<mockId>/webhook
+Р РµР¶РёРј:             РЈРґР°Р»С‘РЅРЅС‹Р№ MockServer
+РђРґСЂРµСЃ MockServer:  https://spb-hubelma-dev.office.lenta.com/testBuilder
+РўРѕРєРµРЅ СЃРµСЂРІРёСЃР°:     (РїСѓСЃС‚Рѕ, РµСЃР»Рё SERVICE_TOKEN РЅРµ РІРєР»СЋС‡С‘РЅ)
+РџСѓС‚СЊ:              /webhook
+РћР¶РёРґР°С‚СЊ Р·Р°РїСЂРѕСЃРѕРІ:  2
 ```
 
-Этот URL передаётся внешней системе. Для проверки изнутри контура:
+Р—Р°РїСѓСЃС‚РёС‚Рµ СЃС†РµРЅР°СЂРёР№. РџРѕРєР° Р±Р»РѕРє Р¶РґС‘С‚, РІ Р»РѕРіРµ UI РїРѕСЏРІРёС‚СЃСЏ СЃС‚СЂРѕРєР°:
+
+```text
+РњРѕРє Р·Р°СЂРµРіРёСЃС‚СЂРёСЂРѕРІР°РЅ: https://spb-hubelma-dev.office.lenta.com/testBuilder/m/<mockId>/webhook
+```
+
+Р­С‚РѕС‚ URL РїРµСЂРµРґР°С‘С‚СЃСЏ РІРЅРµС€РЅРµР№ СЃРёСЃС‚РµРјРµ. Р”Р»СЏ РїСЂРѕРІРµСЂРєРё РёР·РЅСѓС‚СЂРё РєРѕРЅС‚СѓСЂР°:
 
 ```powershell
 curl.exe -X POST "https://spb-hubelma-dev.office.lenta.com/testBuilder/m/<mockId>/webhook?source=test" `
@@ -177,21 +177,22 @@ curl.exe -X POST "https://spb-hubelma-dev.office.lenta.com/testBuilder/m/<mockId
   --data-binary '{"name":"Ann","id":42}'
 ```
 
-## 8. Сборка образа вручную
+## 8. РЎР±РѕСЂРєР° РѕР±СЂР°Р·Р° РІСЂСѓС‡РЅСѓСЋ
 
 ```powershell
 dotnet publish .\TestBuilder.MockServer\TestBuilder.MockServer.csproj `
   -c Release -r linux-x64 --self-contained true `
-  -p:Version=1.1.0 -p:DebugType=None -p:DebugSymbols=false `
+  -p:Version=1.1.1 -p:DebugType=None -p:DebugSymbols=false `
   -o .\publish\mockserver --source https://api.nuget.org/v3/index.json
 
-docker build -f .\deploy\docker\Dockerfile -t testbuilder-mockserver:1.1.0 .\publish\mockserver
-docker save -o .\TestBuilder.MockServer-1.1.0-docker.tar testbuilder-mockserver:1.1.0
+docker build -f .\deploy\docker\Dockerfile -t testbuilder-mockserver:1.1.1 .\publish\mockserver
+docker save -o .\TestBuilder.MockServer-1.1.1-docker.tar testbuilder-mockserver:1.1.1
 ```
 
-## 9. Ограничения
+## 9. РћРіСЂР°РЅРёС‡РµРЅРёСЏ
 
-- In-memory состояние, одна реплика; без Redis/БД.
-- Один `mockId` — одна сессия; повторная регистрация создаёт новый id.
-- Тело запроса читается целиком в память; лимит задаётся только ресурсами pod-а.
-- TLS завершается на ingress; сам сервис внутри кластера работает по HTTP.
+- In-memory СЃРѕСЃС‚РѕСЏРЅРёРµ, РѕРґРЅР° СЂРµРїР»РёРєР°; Р±РµР· Redis/Р‘Р”.
+- РћРґРёРЅ `mockId` вЂ” РѕРґРЅР° СЃРµСЃСЃРёСЏ; РїРѕРІС‚РѕСЂРЅР°СЏ СЂРµРіРёСЃС‚СЂР°С†РёСЏ СЃРѕР·РґР°С‘С‚ РЅРѕРІС‹Р№ id.
+- РўРµР»Рѕ Р·Р°РїСЂРѕСЃР° С‡РёС‚Р°РµС‚СЃСЏ С†РµР»РёРєРѕРј РІ РїР°РјСЏС‚СЊ; Р»РёРјРёС‚ Р·Р°РґР°С‘С‚СЃСЏ С‚РѕР»СЊРєРѕ СЂРµСЃСѓСЂСЃР°РјРё pod-Р°.
+- TLS Р·Р°РІРµСЂС€Р°РµС‚СЃСЏ РЅР° ingress; СЃР°Рј СЃРµСЂРІРёСЃ РІРЅСѓС‚СЂРё РєР»Р°СЃС‚РµСЂР° СЂР°Р±РѕС‚Р°РµС‚ РїРѕ HTTP.
+

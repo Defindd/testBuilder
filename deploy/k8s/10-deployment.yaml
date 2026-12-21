@@ -1,4 +1,4 @@
-apiVersion: apps/v1
+﻿apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: testbuilder-mockserver
@@ -23,7 +23,7 @@ spec:
         runAsNonRoot: true
       containers:
         - name: mockserver
-          image: testbuilder-mockserver:1.1.0
+          image: testbuilder-mockserver:1.1.1
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -74,3 +74,4 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+

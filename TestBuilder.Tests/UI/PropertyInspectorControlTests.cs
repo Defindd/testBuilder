@@ -85,6 +85,94 @@ public sealed class PropertyInspectorControlTests
     }
 
     [Fact]
+    public void Bind_ApiRequestBlock_ChangingBodyType_RebuildsAfterEvent()
+    {
+        RunOnSta(() =>
+        {
+            using var form = new Form { ShowInTaskbar = false };
+            using var control = new PropertyInspectorControl();
+            form.Controls.Add(control);
+            var block = new ApiRequestBlock();
+            control.Bind(block);
+            form.Show();
+            Application.DoEvents();
+
+            var table = control.Controls.OfType<TableLayoutPanel>().Single();
+            var bodyType = GetEditor<ComboBox>(table, "Тип тела");
+            bodyType.SelectedItem = bodyType.Items.Cast<object>()
+                .Single(item => item.ToString() == "Json");
+
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (DateTime.UtcNow < deadline)
+            {
+                Application.DoEvents();
+                if (control.Controls.OfType<TableLayoutPanel>().SingleOrDefault() != table)
+                {
+                    break;
+                }
+
+                Thread.Sleep(10);
+            }
+
+            var rebuilt = control.Controls.OfType<TableLayoutPanel>().Single();
+            rebuilt.Should().NotBeSameAs(table);
+            bodyType.IsDisposed.Should().BeTrue();
+            rebuilt.Controls.OfType<Label>().Select(label => label.Text)
+                .Should().Contain("Тело");
+            form.Close();
+        });
+    }
+
+    [Fact]
+    public void Bind_WaitBlock_ChangingModeAndSource_RebuildsAfterEvent()
+    {
+        RunOnSta(() =>
+        {
+            using var form = new Form { ShowInTaskbar = false };
+            using var control = new PropertyInspectorControl();
+            form.Controls.Add(control);
+            var block = new WaitBlock();
+            control.Bind(block);
+            form.Show();
+            Application.DoEvents();
+
+            var table = control.Controls.OfType<TableLayoutPanel>().Single();
+            var mode = GetEditor<ComboBox>(table, "Режим");
+            mode.SelectedItem = mode.Items.Cast<object>()
+                .Single(item => item.ToString() == "UntilCondition");
+            PumpUntilRebuilt(control, table);
+
+            table = control.Controls.OfType<TableLayoutPanel>().Single();
+            var source = GetEditor<ComboBox>(table, "Источник условия");
+            source.SelectedItem = source.Items.Cast<object>()
+                .Single(item => item.ToString() == "HTTP-запрос");
+            PumpUntilRebuilt(control, table);
+
+            var rebuilt = control.Controls.OfType<TableLayoutPanel>().Single();
+            rebuilt.Controls.OfType<Label>().Select(label => label.Text)
+                .Should().Contain("Запрос условия");
+            form.Close();
+        });
+    }
+
+    private static void PumpUntilRebuilt(PropertyInspectorControl control, TableLayoutPanel oldTable)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        while (DateTime.UtcNow < deadline)
+        {
+            Application.DoEvents();
+            if (control.Controls.OfType<TableLayoutPanel>().SingleOrDefault() != oldTable)
+            {
+                return;
+            }
+
+            Thread.Sleep(10);
+        }
+
+        throw new InvalidOperationException("Инспектор не перестроился после изменения поля.");
+    }
+
+    [Fact]
     public void Bind_CheckDataBlock_ShowsAppCodeAndSearchModes()
     {
         RunOnSta(() =>
