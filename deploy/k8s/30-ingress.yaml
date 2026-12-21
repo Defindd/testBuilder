@@ -1,0 +1,30 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: testbuilder-mockserver
+  namespace: testbuilder
+  labels:
+    app: testbuilder-mockserver
+  annotations:
+    # Mocks may receive large bodies; no ingress body limit.
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - spb-hubelma-dev.office.lenta.com
+      secretName: testbuilder-tls
+  rules:
+    - host: spb-hubelma-dev.office.lenta.com
+      http:
+        paths:
+          - path: /testBuilder
+            pathType: Prefix
+            backend:
+              service:
+                name: testbuilder-mockserver
+                port:
+                  number: 8080

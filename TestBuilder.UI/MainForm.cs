@@ -719,7 +719,10 @@ public sealed class MainForm : Form
         TestBuilder.Core.Execution.ExecutionContext? executionContext = null;
         try
         {
-            executionContext = await _contextFactory.CreateAsync(_scenario, cts.Token);
+            executionContext = await _contextFactory.CreateAsync(
+                _scenario,
+                cts.Token,
+                ReportExecutionMessage);
             _lastReport = await _runner.RunAsync(_scenario, executionContext, progress);
             _logger.LogInformation(
                 "Сценарий '{Name}' завершён. Успех: {Passed}.",
@@ -842,6 +845,28 @@ public sealed class MainForm : Form
         {
             ShowError($"Не удалось сохранить отчёт:{Environment.NewLine}{ex.Message}");
         }
+    }
+
+    private void ReportExecutionMessage(string message)
+    {
+        if (IsDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        if (InvokeRequired)
+        {
+            BeginInvoke(new Action(() => ReportExecutionMessage(message)));
+            return;
+        }
+
+        AppendLog(
+            DateTime.Now.ToString("HH:mm:ss", CultureInfo.InvariantCulture),
+            "Мок",
+            "Ожидание",
+            string.Empty,
+            message,
+            Color.FromArgb(0, 102, 204));
     }
 
     private void UpdateProgress(StepProgress progress)

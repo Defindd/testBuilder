@@ -32,4 +32,10 @@ public sealed class ExecutionContext
     /// Движок шаблонов, общий для всех блоков запуска.
     /// </summary>
     public required TemplateEngine Templates { get; init; }
+
+    /// <summary>
+    /// Необязательный обработчик промежуточных сообщений блока для UI/CLI.
+    /// Например, публичный URL зарегистрированного удалённого мока.
+    /// </summary>
+    public Action<string>? Report { get; init; }
 }

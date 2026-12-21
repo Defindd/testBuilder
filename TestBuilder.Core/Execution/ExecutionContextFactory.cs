@@ -36,7 +36,10 @@ public sealed class ExecutionContextFactory
     /// <param name="scenario">Сценарий.</param>
     /// <param name="ct">Токен отмены запуска.</param>
     /// <returns>Готовый контекст выполнения.</returns>
-    public Task<ExecutionContext> CreateAsync(TestScenario scenario, CancellationToken ct)
+    public Task<ExecutionContext> CreateAsync(
+        TestScenario scenario,
+        CancellationToken ct,
+        Action<string>? report = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ct.ThrowIfCancellationRequested();
@@ -78,6 +81,7 @@ public sealed class ExecutionContextFactory
             CancellationToken = ct,
             Templates = _templates,
             Variables = variables,
+            Report = report,
         };
 
         return Task.FromResult(context);

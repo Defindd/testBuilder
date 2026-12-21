@@ -20,6 +20,7 @@
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
     <PackageReference Include="FluentAssertions" Version="6.12.2" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" Version="8.0.1" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="WireMock.Net" Version="1.6.5" />
     <PackageReference Include="xunit" Version="2.9.2" />
@@ -33,6 +34,7 @@
     <ProjectReference Include="..\TestBuilder.Core\TestBuilder.Core.csproj" />
     <ProjectReference Include="..\TestBuilder.Blocks\TestBuilder.Blocks.csproj" />
     <ProjectReference Include="..\TestBuilder.Elma365\TestBuilder.Elma365.csproj" />
+    <ProjectReference Include="..\TestBuilder.MockServer\TestBuilder.MockServer.csproj" />
     <ProjectReference Include="..\TestBuilder.Runner\TestBuilder.Runner.csproj" />
   </ItemGroup>
 

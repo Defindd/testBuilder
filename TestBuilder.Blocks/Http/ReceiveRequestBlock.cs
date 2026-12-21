@@ -2,14 +2,17 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using TestBuilder.Blocks.Mocking;
 using TestBuilder.Core.Blocks;
 using TestBuilder.Core.Checks;
 using ExecutionContext = TestBuilder.Core.Execution.ExecutionContext;
+using JsonException = Newtonsoft.Json.JsonException;
 
 namespace TestBuilder.Blocks.Http;
 
@@ -43,9 +46,22 @@ public enum ReceiveRequestMethod
     Delete,
 }
 
+/// <summary>Режим работы блока «Прием запроса».</summary>
+public enum ReceiveRequestMode
+{
+    /// <summary>Локальный HTTP-сервер на 127.0.0.1.</summary>
+    [Description("Локальный сервер")]
+    Local,
+
+    /// <summary>Удалённый TestBuilder.MockServer.</summary>
+    [Description("Удалённый MockServer")]
+    Remote,
+}
+
 /// <summary>
-/// Мини-мок: принимает один HTTP-запрос на локальный порт, проверяет его
-/// и отправляет настроенный ответ.
+/// Мини-мок: принимает HTTP-запрос, проверяет его и отправляет настроенный ответ.
+/// В локальном режиме слушает 127.0.0.1, в удалённом — регистрирует ожидание
+/// в TestBuilder.MockServer и забирает результат.
 /// </summary>
 public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
 {
@@ -68,44 +84,75 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
     /// <inheritdoc />
     public string BlockType => TypeName;
 
+    /// <summary>Режим работы: локальный сервер или удалённый MockServer.</summary>
+    [BlockProperty("Режим", 1)]
+    public ReceiveRequestMode Mode { get; set; } = ReceiveRequestMode.Local;
+
     /// <summary>Порт локального HTTP-сервера.</summary>
-    [BlockProperty("Порт", 1, PropertyEditorType.Auto, "Локальный адрес: 127.0.0.1.")]
+    [BlockProperty("Порт", 2, PropertyEditorType.Auto, "Локальный адрес: 127.0.0.1.", VisibleWhen = "Mode == Local")]
     public int Port { get; set; } = 8080;
 
+    /// <summary>Базовый URL удалённого MockServer, например .../testBuilder.</summary>
+    [BlockProperty(
+        "Адрес MockServer",
+        2,
+        PropertyEditorType.Auto,
+        "Например: https://spb-hubelma-dev.office.lenta.com/testBuilder",
+        VisibleWhen = "Mode == Remote")]
+    public string ServiceBaseUrl { get; set; } = string.Empty;
+
+    /// <summary>Необязательный сервисный токен для control API MockServer.</summary>
+    [BlockProperty(
+        "Токен сервиса",
+        3,
+        PropertyEditorType.Secret,
+        "Необязательно. Передаётся в X-Mock-Service-Token.",
+        VisibleWhen = "Mode == Remote")]
+    public string ServiceToken { get; set; } = string.Empty;
+
     /// <summary>Путь эндпоинта, например <c>/webhook</c>.</summary>
-    [BlockProperty("Путь", 2, PropertyEditorType.Auto, "Например: /webhook")]
+    [BlockProperty("Путь", 4, PropertyEditorType.Auto, "Например: /webhook")]
     public string Path { get; set; } = "/webhook";
 
     /// <summary>Ожидаемый HTTP-метод.</summary>
-    [BlockProperty("Ожидаемый метод", 3)]
+    [BlockProperty("Ожидаемый метод", 5)]
     public ReceiveRequestMethod ExpectedMethod { get; set; } = ReceiveRequestMethod.Any;
 
     /// <summary>Ожидаемые заголовки входящего запроса.</summary>
-    [BlockProperty("Ожидаемые заголовки", 4, PropertyEditorType.KeyValueTable)]
+    [BlockProperty("Ожидаемые заголовки", 6, PropertyEditorType.KeyValueTable)]
     public List<KeyValueItem> ExpectedHeaders { get; set; } = new();
 
     /// <summary>Ожидаемые query-параметры входящего запроса.</summary>
-    [BlockProperty("Ожидаемые query-параметры", 5, PropertyEditorType.KeyValueTable)]
+    [BlockProperty("Ожидаемые query-параметры", 7, PropertyEditorType.KeyValueTable)]
     public List<KeyValueItem> ExpectedQueryParams { get; set; } = new();
 
     /// <summary>Подстрока, которая должна присутствовать в теле запроса.</summary>
     [BlockProperty(
         "Тело содержит",
-        6,
+        8,
         PropertyEditorType.MultilineText,
         "Необязательная проверка вхождения подстроки в тело входящего запроса.")]
     public string ExpectedBodyContains { get; set; } = string.Empty;
 
     /// <summary>JSONPath-проверки входящего JSON-тела.</summary>
-    [BlockProperty("Проверки JSON тела", 7, PropertyEditorType.JsonPathCheckTable)]
+    [BlockProperty("Проверки JSON тела", 9, PropertyEditorType.JsonPathCheckTable)]
     public List<JsonPathCheck> RequestChecks { get; set; } = new();
 
+    /// <summary>Сколько запросов ждать в удалённом режиме; 0 — до таймаута.</summary>
+    [BlockProperty(
+        "Ожидать запросов",
+        10,
+        PropertyEditorType.Auto,
+        "Сколько вызовов ждать. 0 — принимать до истечения таймаута.",
+        VisibleWhen = "Mode == Remote")]
+    public int ExpectedRequestCount { get; set; } = 1;
+
     /// <summary>HTTP-статус ответа.</summary>
-    [BlockProperty("Статус ответа", 8, PropertyEditorType.Auto, "От 100 до 599.")]
+    [BlockProperty("Статус ответа", 11, PropertyEditorType.Auto, "От 100 до 599.")]
     public int ResponseStatusCode { get; set; } = 200;
 
     /// <summary>Заголовки ответа.</summary>
-    [BlockProperty("Заголовки ответа", 9, PropertyEditorType.KeyValueTable)]
+    [BlockProperty("Заголовки ответа", 12, PropertyEditorType.KeyValueTable)]
     public List<KeyValueItem> ResponseHeaders { get; set; } = new();
 
     /// <summary>
@@ -138,9 +185,26 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
     /// <inheritdoc />
     public IEnumerable<string> Validate()
     {
-        if (Port is < 1 or > 65535)
+        if (Mode == ReceiveRequestMode.Local)
         {
-            yield return "Порт должен быть в диапазоне 1..65535.";
+            if (Port is < 1 or > 65535)
+            {
+                yield return "Порт должен быть в диапазоне 1..65535.";
+            }
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(ServiceBaseUrl) ||
+                !Uri.TryCreate(ServiceBaseUrl.Trim(), UriKind.Absolute, out var serviceUri) ||
+                (serviceUri.Scheme != Uri.UriSchemeHttp && serviceUri.Scheme != Uri.UriSchemeHttps))
+            {
+                yield return "Адрес MockServer должен быть абсолютным http/https URL.";
+            }
+
+            if (ExpectedRequestCount < 0)
+            {
+                yield return "Ожидать запросов должно быть >= 0 (0 — до таймаута).";
+            }
         }
 
         if (string.IsNullOrWhiteSpace(Path))
@@ -150,6 +214,10 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
         else if (!Path.StartsWith('/'))
         {
             yield return "Путь эндпоинта должен начинаться с '/'.";
+        }
+        else if (Path.Contains('?') || Path.Contains('#'))
+        {
+            yield return "Путь эндпоинта не должен содержать query или fragment.";
         }
 
         if (ResponseStatusCode is < 100 or > 599)
@@ -179,6 +247,11 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
         }
 
         var path = Path.Trim();
+        if (Mode == ReceiveRequestMode.Remote)
+        {
+            return await ExecuteRemoteAsync(ctx).ConfigureAwait(false);
+        }
+
         var stopwatch = Stopwatch.StartNew();
         var listener = new TcpListener(IPAddress.Loopback, Port);
         TcpClient? client = null;
@@ -335,6 +408,329 @@ public sealed class ReceiveRequestBlock : ITestBlock, IValidatableBlock
             listener.Stop();
             stopwatch.Stop();
         }
+    }
+
+    private async Task<BlockResult> ExecuteRemoteAsync(ExecutionContext ctx)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        var baseUrl = ctx.Templates.Resolve(ServiceBaseUrl, ctx.Variables).Trim().TrimEnd('/');
+        var path = ctx.Templates.Resolve(Path, ctx.Variables).Trim();
+        if (path.Length == 0)
+        {
+            path = "/";
+        }
+        else if (!path.StartsWith('/'))
+        {
+            path = "/" + path;
+        }
+
+        var serviceToken = ctx.Templates.Resolve(ServiceToken, ctx.Variables).Trim();
+        var incomingVariable = ctx.Templates.Resolve(SaveRequestVariable, ctx.Variables).Trim();
+        var expectedCount = Math.Max(0, ExpectedRequestCount);
+        var registration = new MockRegistration
+        {
+            Path = path,
+            ExpectedMethod = ExpectedMethod,
+            ExpectedHeaders = ExpectedHeaders ?? new List<KeyValueItem>(),
+            ExpectedQueryParams = ExpectedQueryParams ?? new List<KeyValueItem>(),
+            ExpectedBodyContains = ExpectedBodyContains ?? string.Empty,
+            RequestChecks = RequestChecks ?? new List<JsonPathCheck>(),
+            ExpectedRequestCount = expectedCount,
+            ResponseStatusCode = ResponseStatusCode,
+            ResponseHeaders = ResponseHeaders ?? new List<KeyValueItem>(),
+            ResponseBody = ResponseBody ?? string.Empty,
+            ResponseContentType = ResponseContentType,
+            TimeoutSeconds = TimeoutSeconds,
+            IncomingVariableName = incomingVariable,
+            Variables = MockVariableSnapshot.Create(ctx.Variables),
+        };
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ctx.CancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromSeconds(TimeoutSeconds));
+        string? id = null;
+        string listeningUrl = string.Empty;
+        MockStateResponse? state = null;
+
+        try
+        {
+            using var postRequest = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/api/mocks")
+            {
+                Content = JsonContent.Create(registration, options: MockJson.Options),
+            };
+            AddServiceToken(postRequest, serviceToken);
+
+            using var postResponse = await ctx.HttpClient
+                .SendAsync(postRequest, timeoutCts.Token)
+                .ConfigureAwait(false);
+            if (!postResponse.IsSuccessStatusCode)
+            {
+                var errorText = await postResponse.Content.ReadAsStringAsync(timeoutCts.Token)
+                    .ConfigureAwait(false);
+                return RemoteFailure(
+                    $"MockServer вернул HTTP {(int)postResponse.StatusCode} при регистрации мока. {errorText}".Trim(),
+                    stopwatch.Elapsed,
+                    string.Empty);
+            }
+
+            var registrationResponse = await postResponse.Content
+                .ReadFromJsonAsync<MockRegistrationResponse>(MockJson.Options, timeoutCts.Token)
+                .ConfigureAwait(false);
+            if (registrationResponse is null || string.IsNullOrWhiteSpace(registrationResponse.Id))
+            {
+                return RemoteFailure(
+                    "MockServer не вернул идентификатор мока.",
+                    stopwatch.Elapsed,
+                    string.Empty);
+            }
+
+            id = registrationResponse.Id;
+            listeningUrl = registrationResponse.Url;
+            ctx.Logger.LogInformation(
+                "ReceiveRequestBlock: удалённый мок зарегистрирован: {Url}",
+                listeningUrl);
+            ctx.Report?.Invoke($"Мок зарегистрирован: {listeningUrl}");
+
+            while (true)
+            {
+                using var stateRequest = new HttpRequestMessage(
+                    HttpMethod.Get,
+                    $"{baseUrl}/api/mocks/{Uri.EscapeDataString(id)}");
+                AddServiceToken(stateRequest, serviceToken);
+                using var stateResponse = await ctx.HttpClient
+                    .SendAsync(stateRequest, timeoutCts.Token)
+                    .ConfigureAwait(false);
+                stateResponse.EnsureSuccessStatusCode();
+                state = await stateResponse.Content
+                    .ReadFromJsonAsync<MockStateResponse>(MockJson.Options, timeoutCts.Token)
+                    .ConfigureAwait(false);
+                if (state is null)
+                {
+                    throw new InvalidOperationException("MockServer вернул пустое состояние мока.");
+                }
+
+                if (expectedCount > 0 && state.ReceivedCount >= expectedCount)
+                {
+                    break;
+                }
+
+                await Task.Delay(300, timeoutCts.Token).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (!ctx.CancellationToken.IsCancellationRequested)
+        {
+            if (id is not null)
+            {
+                state = await TryGetStateAsync(ctx, baseUrl, id, serviceToken).ConfigureAwait(false);
+            }
+
+            stopwatch.Stop();
+            return CreateRemoteResult(
+                ctx,
+                state,
+                listeningUrl,
+                expectedCount,
+                incomingVariable,
+                timedOut: true,
+                stopwatch.Elapsed);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            return RemoteFailure(
+                $"Ошибка обращения к MockServer: {ex.Message}",
+                stopwatch.Elapsed,
+                listeningUrl);
+        }
+
+        stopwatch.Stop();
+        return CreateRemoteResult(
+            ctx,
+            state,
+            listeningUrl,
+            expectedCount,
+            incomingVariable,
+            timedOut: false,
+            stopwatch.Elapsed);
+    }
+
+    private async Task<MockStateResponse?> TryGetStateAsync(
+        ExecutionContext ctx,
+        string baseUrl,
+        string id,
+        string serviceToken)
+    {
+        try
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.CancellationToken);
+            cts.CancelAfter(TimeSpan.FromSeconds(5));
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"{baseUrl}/api/mocks/{Uri.EscapeDataString(id)}");
+            AddServiceToken(request, serviceToken);
+            using var response = await ctx.HttpClient.SendAsync(request, cts.Token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            return await response.Content
+                .ReadFromJsonAsync<MockStateResponse>(MockJson.Options, cts.Token)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static void AddServiceToken(HttpRequestMessage request, string token)
+    {
+        if (!string.IsNullOrWhiteSpace(token))
+        {
+            request.Headers.TryAddWithoutValidation("X-Mock-Service-Token", token);
+        }
+    }
+
+    private BlockResult CreateRemoteResult(
+        ExecutionContext ctx,
+        MockStateResponse? state,
+        string listeningUrl,
+        int expectedCount,
+        string incomingVariable,
+        bool timedOut,
+        TimeSpan elapsed)
+    {
+        var calls = state?.Calls ?? new List<MockCallSnapshot>();
+        var url = string.IsNullOrWhiteSpace(state?.Url) ? listeningUrl : state!.Url;
+        var output = BuildRemoteOutput(calls, url, elapsed);
+
+        if (!string.IsNullOrWhiteSpace(incomingVariable) && calls.Count > 0)
+        {
+            var last = calls[^1];
+            var incoming = new MockIncomingRequest(
+                last.Method,
+                last.Path,
+                last.PathAndQuery,
+                last.Query,
+                last.Headers,
+                last.Body);
+            ctx.Variables[incomingVariable] = MockRequestBuilder.BuildRequestVariable(incoming);
+        }
+
+        if (calls.Count == 0)
+        {
+            return CreateResult(
+                success: false,
+                message: $"Запрос не получен за {TimeoutSeconds} с.",
+                elapsed: elapsed,
+                output: output);
+        }
+
+        if (timedOut && expectedCount > 0 && calls.Count < expectedCount)
+        {
+            return CreateResult(
+                success: false,
+                message: $"Получено {calls.Count} из {expectedCount} ожидаемых запросов за {TimeoutSeconds} с.",
+                elapsed: elapsed,
+                output: output);
+        }
+
+        var errors = calls
+            .SelectMany(call => call.ValidationErrors ?? new List<string>())
+            .ToList();
+        if (errors.Count > 0)
+        {
+            return CreateResult(
+                success: false,
+                message:
+                    "Входящие запросы не прошли проверки:" +
+                    Environment.NewLine +
+                    string.Join(Environment.NewLine, errors.Distinct().Select(error => " • " + error)),
+                elapsed: elapsed,
+                output: output);
+        }
+
+        var message = calls.Count == 1
+            ? $"Запрос {calls[0].Method} {calls[0].PathAndQuery} принят; отправлен ответ HTTP {calls[0].ResponseStatusCode}."
+            : $"Принято запросов: {calls.Count}; отправлены настроенные ответы.";
+        return CreateResult(success: true, message, elapsed, output);
+    }
+
+    private Dictionary<string, object> BuildRemoteOutput(
+        IReadOnlyList<MockCallSnapshot> calls,
+        string listeningUrl,
+        TimeSpan elapsed)
+    {
+        var output = new Dictionary<string, object>
+        {
+            ["requestCount"] = calls.Count,
+            ["listeningUrl"] = listeningUrl,
+            ["durationMs"] = elapsed.TotalMilliseconds,
+        };
+        var requests = new List<Dictionary<string, object>>();
+        foreach (var call in calls)
+        {
+            var headers = new JObject();
+            foreach (var pair in call.Headers)
+            {
+                headers[pair.Key] = pair.Value;
+            }
+
+            var query = new JObject();
+            foreach (var pair in call.Query)
+            {
+                query[pair.Key] = pair.Value;
+            }
+
+            requests.Add(new Dictionary<string, object>
+            {
+                ["requestMethod"] = call.Method,
+                ["requestUrl"] = call.Url,
+                ["requestBody"] = call.Body,
+                ["requestHeaders"] = headers.ToString(Formatting.None),
+                ["requestQuery"] = query.ToString(Formatting.None),
+                ["statusCode"] = call.ResponseStatusCode,
+                ["responseBody"] = call.ResponseBody,
+            });
+        }
+
+        if (requests.Count > 0)
+        {
+            foreach (var pair in requests[0])
+            {
+                output[pair.Key] = pair.Value;
+            }
+        }
+
+        output["requests"] = requests;
+        var errors = calls
+            .SelectMany(call => call.ValidationErrors ?? new List<string>())
+            .Distinct()
+            .ToList();
+        if (errors.Count > 0)
+        {
+            output["validationErrors"] = string.Join(Environment.NewLine, errors);
+        }
+
+        return output;
+    }
+
+    private static BlockResult RemoteFailure(string message, TimeSpan elapsed, string listeningUrl)
+    {
+        return CreateResult(
+            success: false,
+            message,
+            elapsed,
+            new Dictionary<string, object>
+            {
+                ["requestCount"] = 0,
+                ["listeningUrl"] = listeningUrl,
+                ["durationMs"] = elapsed.TotalMilliseconds,
+            });
     }
 
     private List<string> ValidateIncomingRequest(

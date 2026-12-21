@@ -109,3 +109,53 @@ jobs:
             publish/release/TestBuilder.UI.exe
             publish/release/TestBuilder.UI.exe.sha256
             publish/release/TestBuilder-standalone-win-x64.zip
+
+  mockserver-image:
+    name: MockServer Docker image
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Resolve version
+        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
+      - name: Restore
+        run: dotnet restore TestBuilder.MockServer/TestBuilder.MockServer.csproj -r linux-x64
+
+      - name: Publish MockServer linux-x64
+        run: >-
+          dotnet publish TestBuilder.MockServer/TestBuilder.MockServer.csproj
+          -c Release -r linux-x64 --self-contained true
+          -p:Version=${{ env.VERSION }}
+          -p:DebugType=None -p:DebugSymbols=false
+          --no-restore
+          -o publish/mockserver
+
+      - name: Build Docker image
+        run: >-
+          docker buildx build --provenance=false --sbom=false --load
+          -f deploy/docker/Dockerfile
+          -t testbuilder-mockserver:${{ env.VERSION }}
+          publish/mockserver
+
+      - name: Save image archive
+        run: |
+          docker save -o "TestBuilder.MockServer-${{ env.VERSION }}-docker.tar" "testbuilder-mockserver:${{ env.VERSION }}"
+          tar -czf "TestBuilder.MockServer-${{ env.VERSION }}-linux-x64.tar.gz" -C publish/mockserver .
+
+      - name: Attach MockServer assets to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: |
+            TestBuilder.MockServer-${{ env.VERSION }}-docker.tar
+            TestBuilder.MockServer-${{ env.VERSION }}-linux-x64.tar.gz

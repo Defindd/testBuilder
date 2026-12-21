@@ -8,8 +8,8 @@
 Проект реализован полностью, все 8 этапов завершены.
 
 - Solution собирается на .NET 8: **0 ошибок, 0 предупреждений**.
-- Кроссплатформенные тесты: `net8.0` — **74/74**.
-- Windows-тесты с UI smoke: `net8.0-windows` — **96/96**.
+- Кроссплатформенные тесты: `net8.0` — **77/77**.
+- Windows-тесты с UI smoke: `net8.0-windows` — **99/99**.
 - UI запускается и открывает главное окно.
 - CLI отрабатывает samples и возвращает корректный ExitCode.
 - `sample-simple-http`, `sample-with-wait` и `sample-json-variable` проверены через CLI: **exit 0**.
@@ -59,7 +59,9 @@
 - Генераторы: uuid, number, string/string:N.
 - Автообновление: проверка GitHub Releases (`update.json`), при 403/429 API — fallback через web-редирект `/releases/latest`; скачивание exe, SHA256, подмена через bat после выхода процесса и перезапуск. Релизы создаются только по тегам `vX.Y.Z` workflow `.github/workflows/release.yml`.
 - Запуск standalone: двойной клик по `TestBuilder.exe` (launcher .NET Framework 4.8, задаёт локальные `TEMP`/`bundle`), payload лежит в `app\TestBuilder.UI.exe` и обновляется автоматически.
-- Версия по умолчанию — `1.0.5`; release-workflow передаёт версию из тега в `-p:Version`.
+- `TestBuilder.MockServer`: ASP.NET Core 8, in-memory сессии, `/testBuilder/api/mocks`, `/testBuilder/m/{id}/{**path}`, `PathBase=/testBuilder`, опциональный `SERVICE_TOKEN` (X-Mock-Service-Token). Блок «Прием запроса» имеет режим Remote, ждёт `ExpectedRequestCount` (0 = до таймаута), поддерживает несколько одновременных вызовов и серверный echo `{$incoming...}`.
+- K8s: `deploy/k8s` (namespace, Deployment 1 реплика, Service, Ingress nginx, TLS `testbuilder-tls`), Dockerfile `deploy/docker/Dockerfile`, Kind-конфиг `deploy/kind/kind-config.yaml`, инструкции `deploy/README.md`.
+- Версия по умолчанию — `1.1.0`; release-workflow передаёт версию из тега в `-p:Version`.
 - Левая панель объединяет шаги сценария и кнопки «Добавить»; настройки шага и ход выполнения занимают основную область.
 - Поля инспектора скрываются по `VisibleWhen`: авторизация, тип тела, режим ожидания, источник условия, поиск Elma365.
 - Строки проверок API/Elma365 удаляются кнопкой «✕»; объект Elma365 сохраняется до проверок и доступен даже при их провале.

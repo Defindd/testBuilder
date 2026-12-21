@@ -58,4 +58,7 @@ samples/**/actual/
 samples/**/artifacts/
 *.tbtest.tmp-*
 *.tbtest.run.json
+TestBuilder.MockServer-*.tar
+TestBuilder.MockServer-*.tar.gz
+TestBuilder.MockServer-*-k8s-bundle.zip
 .dotnet-home/

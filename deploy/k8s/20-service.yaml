@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: testbuilder-mockserver
+  namespace: testbuilder
+  labels:
+    app: testbuilder-mockserver
+spec:
+  type: ClusterIP
+  selector:
+    app: testbuilder-mockserver
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
